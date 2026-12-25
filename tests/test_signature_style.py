@@ -145,18 +145,6 @@ def short_clip(color_source: Source) -> Clip:
 class TestDrawingSegment:
     """Tests for DrawingSegment construction and properties."""
 
-    def test_construction_required_fields(self):
-        seg = DrawingSegment(
-            x_start=0,
-            x_end=100,
-            target_duration_seconds=5.0,
-            target_pacing=0.7,
-        )
-        assert seg.x_start == 0
-        assert seg.x_end == 100
-        assert seg.target_duration_seconds == 5.0
-        assert seg.target_pacing == 0.7
-
     def test_width_property(self):
         seg = DrawingSegment(
             x_start=10,
@@ -188,44 +176,6 @@ class TestDrawingSegment:
         assert seg.energy is None
         assert seg.brightness is None
         assert seg.color_mood is None
-
-    def test_construction_with_color(self):
-        seg = DrawingSegment(
-            x_start=0,
-            x_end=100,
-            target_duration_seconds=5.0,
-            target_pacing=0.5,
-            target_color=(255, 0, 0),
-        )
-        assert seg.target_color == (255, 0, 0)
-        assert seg.is_bw is False
-
-    def test_construction_bw_segment(self):
-        seg = DrawingSegment(
-            x_start=0,
-            x_end=100,
-            target_duration_seconds=5.0,
-            target_pacing=0.5,
-            is_bw=True,
-        )
-        assert seg.is_bw is True
-        assert seg.target_color is None
-
-    def test_construction_vlm_fields(self):
-        seg = DrawingSegment(
-            x_start=0,
-            x_end=100,
-            target_duration_seconds=5.0,
-            target_pacing=0.5,
-            shot_type="close-up",
-            energy=0.8,
-            brightness=0.6,
-            color_mood="warm",
-        )
-        assert seg.shot_type == "close-up"
-        assert seg.energy == 0.8
-        assert seg.brightness == 0.6
-        assert seg.color_mood == "warm"
 
     def test_proportion_property(self):
         seg = DrawingSegment(

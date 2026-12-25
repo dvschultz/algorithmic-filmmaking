@@ -56,13 +56,14 @@ def setup(tmp_path, monkeypatch):
     for name in ("detector", "recognition"):
         (directory / f"{name}.onnx").write_bytes(name.encode())
     monkeypatch.setattr("core.analysis.faces._get_model_cache_dir", lambda: tmp_path)
-    monkeypatch.setattr(
-        "core.operations.faces.face_environment",
-        lambda: {
+    def cpu_environment():
+        return {
             "packages": face_packages(),
             "available_providers": ["CPUExecutionProvider"],
-        },
-    )
+        }
+
+    monkeypatch.setattr("core.operations.faces.face_environment", cpu_environment)
+    monkeypatch.setattr("core.operations.face_records.face_environment", cpu_environment)
     monkeypatch.setattr("core.analysis.faces._load_insightface", Mock())
     monkeypatch.setattr("core.analysis.faces.unload_model", Mock())
 

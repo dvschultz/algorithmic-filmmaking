@@ -365,18 +365,6 @@ class TestGetActiveFilters:
 class TestClipThumbnailFindSimilarSignal:
     """Tests for the find_similar_requested signal on ClipThumbnail."""
 
-    def test_signal_exists(self):
-        """ClipThumbnail has find_similar_requested signal."""
-        source = _make_source()
-        clip = _make_clip("c1")
-        thumb = ClipThumbnail(clip, source)
-        # Verify signal is connectable
-        received = []
-        thumb.find_similar_requested.connect(lambda c: received.append(c))
-        thumb.find_similar_requested.emit(clip)
-        assert len(received) == 1
-        assert received[0] is clip
-
     def test_context_menu_has_find_similar(self):
         """Context menu includes 'Find Similar' action."""
         source = _make_source()

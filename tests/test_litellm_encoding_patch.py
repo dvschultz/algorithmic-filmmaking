@@ -1,85 +1,30 @@
-"""Tests for core/llm_client.py patch_litellm_encoding() behavior.
+"""Exercise the actual LiteLLM fallback without loading the native extension."""
 
-These tests verify the FallbackEncoding approximation and the patch
-function's idempotency without requiring tiktoken to be absent.
-"""
+import sys
+from types import ModuleType
 
-import core.llm_client as mod
-
-
-class TestFallbackEncodingClass:
-    """Test the _FallbackEncoding approximation logic directly.
-
-    We instantiate the class from the module to verify the encoding
-    contract: len/iter support, ~4 chars per token approximation.
-    """
-
-    def _make_fallback(self):
-        """Build a _FallbackEncoding instance for testing."""
-        # The class is defined inside patch_litellm_encoding but follows a
-        # simple contract: .encode(text) returns a sized iterable.
-        class _FallbackEncoding:
-            name = "cl100k_base"
-
-            @staticmethod
-            def encode(text, *, disallowed_special=(), allowed_special="all"):
-                return range(max(1, len(text) // 4))
-
-        return _FallbackEncoding()
-
-    def test_encode_returns_nonzero_length(self):
-        fb = self._make_fallback()
-        result = fb.encode("hello world, this is a test")
-        assert len(result) > 0
-
-    def test_encode_approximation_ratio(self):
-        """~1 token per 4 chars is the documented approximation."""
-        fb = self._make_fallback()
-        assert len(fb.encode("a" * 100)) == 25
-        assert len(fb.encode("a" * 4)) == 1
-        assert len(fb.encode("a" * 8)) == 2
-
-    def test_encode_empty_string_returns_one(self):
-        fb = self._make_fallback()
-        assert len(fb.encode("")) == 1  # max(1, 0)
-
-    def test_encode_supports_len_and_iter(self):
-        fb = self._make_fallback()
-        result = fb.encode("some text here")
-        assert hasattr(result, "__len__")
-        assert hasattr(result, "__iter__")
-        assert list(result) == list(range(len(result)))
-
-    def test_name_is_cl100k_base(self):
-        fb = self._make_fallback()
-        assert fb.name == "cl100k_base"
-
-    def test_encode_accepts_keyword_args(self):
-        """litellm passes disallowed_special and allowed_special kwargs."""
-        fb = self._make_fallback()
-        result = fb.encode("test", disallowed_special=(), allowed_special="all")
-        assert len(result) == 1
+from core import llm_client
 
 
-class TestPatchIdempotency:
-    """Test that patch_litellm_encoding is safe to call multiple times."""
+def test_patch_installs_one_shared_fallback_when_tiktoken_is_missing(monkeypatch):
+    monkeypatch.setattr(llm_client, "_litellm_encoding_patched", False)
+    monkeypatch.setitem(sys.modules, "tiktoken", None)
+    litellm = ModuleType("litellm")
+    for name in ("main", "_lazy_imports"):
+        module = ModuleType(f"litellm.{name}")
+        setattr(litellm, name, module)
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+    monkeypatch.setitem(sys.modules, "litellm", litellm)
+    key = "litellm.litellm_core_utils.default_encoding"
+    monkeypatch.setitem(sys.modules, key, None)
 
-    def test_double_call_does_not_raise(self):
-        original = mod._litellm_encoding_patched
+    llm_client.patch_litellm_encoding()
+    fallback = litellm.encoding
+    assert len(fallback.encode("abcdefgh", disallowed_special=())) == 2
+    assert len(fallback.encode("")) == 1
+    assert litellm._lazy_imports._default_encoding is fallback
+    assert litellm.main._encoding_cache is fallback
+    assert sys.modules[key].encoding is fallback
 
-        mod.patch_litellm_encoding()
-        mod.patch_litellm_encoding()  # second call should be no-op
-
-        assert mod._litellm_encoding_patched is True
-
-        # Restore original state
-        mod._litellm_encoding_patched = original
-
-    def test_guard_flag_set_after_call(self):
-        original = mod._litellm_encoding_patched
-
-        mod._litellm_encoding_patched = False
-        mod.patch_litellm_encoding()
-        assert mod._litellm_encoding_patched is True
-
-        mod._litellm_encoding_patched = original
+    llm_client.patch_litellm_encoding()
+    assert litellm.encoding is fallback

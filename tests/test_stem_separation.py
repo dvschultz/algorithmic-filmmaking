@@ -104,6 +104,3 @@ class TestStemConstants:
 
     def test_stem_names(self):
         assert STEM_NAMES == ("drums", "bass", "vocals", "other")
-
-    def test_four_stems(self):
-        assert len(STEM_NAMES) == 4

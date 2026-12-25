@@ -293,7 +293,7 @@ def test_result_paths_outside_staging_are_rejected(supervisor, tmp_path):
             validate_result_paths({"result_path": str(link)}, staging)
 
 
-def test_install_requests_cannot_name_packages_or_executables(monkeypatch):
+def test_install_requests_cannot_name_packages_or_executables(monkeypatch, app_support):
     from core import runtime_profiles
 
     calls = []
@@ -302,6 +302,11 @@ def test_install_requests_cannot_name_packages_or_executables(monkeypatch):
         lambda name, cb=None, **_kwargs: calls.append(name) or True,
     )
     monkeypatch.setattr("core.feature_registry.check_feature", lambda name: (True, []))
+    monkeypatch.setattr(
+        runtime_profiles,
+        "probe_profile_runtime",
+        lambda _profile_id: {"healthy": True},
+    )
     for bad in ("torch", "/usr/bin/python", "http://evil/pkg.whl", "transcribe; rm -rf /", None, 3):
         with pytest.raises(ValueError, match="Unknown runtime profile"):
             runtime_profiles.install_profile(bad)

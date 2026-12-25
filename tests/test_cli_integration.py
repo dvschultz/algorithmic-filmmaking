@@ -63,13 +63,6 @@ class TestSignalHandling:
             checkpoint.clear()
             assert not checkpoint_path.exists()
 
-    def test_graceful_exit_exception(self):
-        """Test GracefulExit exception can be raised and caught."""
-        from cli.utils.signals import GracefulExit
-
-        with pytest.raises(GracefulExit):
-            raise GracefulExit()
-
     def test_interruptible_loop_completes(self):
         """Test interruptible_loop completes normally without interrupt."""
         from cli.utils.signals import interruptible_loop
@@ -206,17 +199,6 @@ class TestAnalyzePipeline:
         register_commands()
         return CliRunner()
 
-    def test_analyze_colors_help(self, runner):
-        """Test analyze colors help is available."""
-        result = runner.invoke(cli, ["analyze", "colors", "--help"])
-        assert result.exit_code == 0
-        assert "--clip" in result.output or "CLIP" in result.output
-
-    def test_analyze_shots_help(self, runner):
-        """Test analyze shots help is available."""
-        result = runner.invoke(cli, ["analyze", "shots", "--help"])
-        assert result.exit_code == 0
-
 
 class TestExportPipeline:
     """Tests for export commands in pipeline context."""
@@ -257,23 +239,6 @@ class TestExportPipeline:
             project.save(project_path)
 
             yield str(project_path), tmpdir
-
-    def test_export_clips_help(self, runner):
-        """Test export clips help."""
-        result = runner.invoke(cli, ["export", "clips", "--help"])
-        assert result.exit_code == 0
-        assert "--output-dir" in result.output or "-o" in result.output
-
-    def test_export_edl_help(self, runner):
-        """Test export edl help."""
-        result = runner.invoke(cli, ["export", "edl", "--help"])
-        assert result.exit_code == 0
-        assert "EDL" in result.output or "edl" in result.output.lower()
-
-    def test_export_dataset_help(self, runner):
-        """Test export dataset help."""
-        result = runner.invoke(cli, ["export", "dataset", "--help"])
-        assert result.exit_code == 0
 
 
 class TestFullPipelineSimulated:

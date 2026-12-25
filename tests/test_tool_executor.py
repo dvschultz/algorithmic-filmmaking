@@ -102,7 +102,7 @@ class TestToolExecution:
         assert result["success"] is True
         assert result["result"]["name"] == "Untitled Project"
 
-    def test_conflicts_with_workers_blocks_when_busy(self):
+    def test_conflicts_with_workers_blocks_when_busy(self, tool_executor_busy_clock):
         """Test that tools with conflicts_with_workers=True are blocked when busy."""
 
         registry = ToolRegistry()
@@ -129,6 +129,7 @@ class TestToolExecution:
 
         assert result["success"] is False
         assert "in progress" in result["error"].lower() or "waiting" in result["error"].lower()
+        assert tool_executor_busy_clock.sleep_calls == [1.0] * 30
 
     def test_no_conflict_flag_ignores_busy_check(self):
         """Test that tools without conflicts_with_workers ignore busy_check."""

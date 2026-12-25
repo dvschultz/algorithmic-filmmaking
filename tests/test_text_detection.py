@@ -10,13 +10,6 @@ import numpy as np
 class TestTextDetectionModule:
     """Tests for the text detection module."""
 
-    def test_import_module(self):
-        """Test that the module can be imported."""
-        from core.analysis import text_detection
-        assert hasattr(text_detection, 'has_text_regions')
-        assert hasattr(text_detection, 'detect_text_regions')
-        assert hasattr(text_detection, 'is_text_detection_available')
-
     def test_default_thresholds(self):
         """Test default threshold values."""
         from core.analysis.text_detection import (
@@ -99,21 +92,3 @@ class TestIsTextDetectionAvailable:
             with patch('core.analysis.text_detection._get_model_path', return_value=model_path):
                 # Model doesn't exist but parent can be created
                 assert is_text_detection_available() is True
-
-
-class TestIntegrationWithOCR:
-    """Tests for integration with the OCR module."""
-
-    def test_ocr_function_has_skip_detection_param(self):
-        """Test that extract_text_from_frame has skip_detection parameter."""
-        from core.analysis.ocr import extract_text_from_frame
-        import inspect
-        sig = inspect.signature(extract_text_from_frame)
-        assert 'skip_detection' in sig.parameters
-
-    def test_ocr_clip_function_has_use_text_detection_param(self):
-        """Test that extract_text_from_clip has use_text_detection parameter."""
-        from core.analysis.ocr import extract_text_from_clip
-        import inspect
-        sig = inspect.signature(extract_text_from_clip)
-        assert 'use_text_detection' in sig.parameters

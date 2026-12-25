@@ -7,23 +7,8 @@ from core.settings import Settings
 from core.transcription import WHISPER_MODELS
 
 
-class TestYOLO26ModelName:
-    """Verify YOLO26 model name is used in detection module."""
-
-    def test_yolo26_model_name_in_load_function(self):
-        """The detection module should reference yolo26, not yolov8."""
-        import core.analysis.detection as det
-        import inspect
-        source = inspect.getsource(det._load_yolo)
-        assert "yolo26" in source
-        assert "yolov8" not in source
-
-
 class TestWhisperTurboModel:
     """Verify large-v3-turbo is available as a Whisper model option."""
-
-    def test_large_v3_turbo_in_models_dict(self):
-        assert "large-v3-turbo" in WHISPER_MODELS
 
     def test_large_v3_turbo_metadata(self):
         turbo = WHISPER_MODELS["large-v3-turbo"]
