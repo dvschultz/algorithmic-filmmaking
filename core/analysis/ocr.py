@@ -83,6 +83,8 @@ def _construct_paddle_engine(PaddleOCR):
         engine = PaddleOCR(
             lang="en", use_textline_orientation=True,
             use_doc_orientation_classify=False, use_doc_unwarping=False,
+            # Paddle's oneDNN backend fails on PP-OCRv6 array attributes (#79749).
+            enable_mkldnn=False,
         )
         is_v3 = True
     try:

@@ -270,6 +270,7 @@ def default_launch(
 
 def _runtime_lives_in_managed_packages(family: str, managed_paths: tuple[Path, ...]) -> bool:
     """Whether the family's runtime module resolves from a managed package directory."""
+    import importlib.machinery
     import importlib.util
 
     from core.runtime_profiles import family_probe_module
@@ -280,7 +281,11 @@ def _runtime_lives_in_managed_packages(family: str, managed_paths: tuple[Path, .
     try:
         spec = importlib.util.find_spec(module)
     except (ImportError, ValueError):
-        return False
+        spec = None
+    if spec is None:
+        # Standalone pip can install wheels outside the host's import path.
+        # Probe their location without importing native code into the host.
+        spec = importlib.machinery.PathFinder.find_spec(module, [str(p) for p in managed_paths])
     origin = Path(spec.origin).resolve() if spec is not None and spec.origin else None
     if origin is None:
         return False

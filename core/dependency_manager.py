@@ -45,6 +45,7 @@ from core.paths import (
     get_managed_package_search_paths,
     get_managed_packages_dir,
     get_managed_python_dir,
+    get_managed_python_site_packages,
 )
 
 logger = logging.getLogger(__name__)
@@ -1285,26 +1286,6 @@ def install_packages(
 
     logger.info(f"Package installed: {install_label}")
     return True
-
-
-def get_managed_python_site_packages() -> Path | None:
-    """Return the standalone Python's site-packages directory, if it exists.
-
-    Native extension packages (e.g., mlx with Metal) must be installed here
-    instead of via --target because their .dylib/.so files need a proper
-    Python directory structure to load correctly.
-    """
-    python_dir = get_managed_python_dir()
-    if sys.platform == "darwin":
-        # python-build-standalone layout: python/lib/python3.X/site-packages/
-        for sp in sorted(python_dir.glob("lib/python3.*/site-packages"), reverse=True):
-            if sp.is_dir():
-                return sp
-    elif sys.platform == "win32":
-        sp = python_dir / "Lib" / "site-packages"
-        if sp.is_dir():
-            return sp
-    return None
 
 
 def install_native_packages(

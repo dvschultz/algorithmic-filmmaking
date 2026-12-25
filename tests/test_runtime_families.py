@@ -95,7 +95,7 @@ def test_round_trip_runs_in_the_worker_and_replays_executions(monkeypatch, worke
 
     value = engine_call(Path("/tmp/frame.jpg"), on_execution=seen.append, progress=lambda *_: None)
     assert value == ("decoded", {"ok": True})
-    assert seen == [{"model": "selftest", "device": "cpu", "kwargs": {"image_path": "/tmp/frame.jpg"}}]
+    assert seen == [{"model": "selftest", "device": "cpu", "kwargs": {"image_path": str(Path("/tmp/frame.jpg"))}}]
 
 
 def test_worker_failures_keep_their_exception_classes(monkeypatch, worker_supervisor):
@@ -212,7 +212,8 @@ def test_dataclass_arguments_cross_the_boundary_and_bad_ones_fail_loudly(monkeyp
         raise AssertionError("must run in the worker")
 
     echoed = configured(OnsetDetectionConfig(profile="tight", hop_length=256), Path("/tmp/a.wav"))
-    assert echoed["kwargs"]["onset_config"]["hop_length"] == 256 and echoed["kwargs"]["path"] == "/tmp/a.wav"
+    assert echoed["kwargs"]["onset_config"]["hop_length"] == 256
+    assert Path(echoed["kwargs"]["path"]) == Path("/tmp/a.wav")
 
     @isolated("audio", "selftest.identity")
     def unsendable(handle):
@@ -295,13 +296,14 @@ def test_paddle_helpers_handle_both_engine_generations():
             self.use_angle_cls = use_angle_cls
 
     class Modern:  # PaddleOCR 3.x: no show_log, predict() with rec_texts/rec_scores
-        def __init__(self, lang="en", use_textline_orientation=True, use_doc_orientation_classify=False, use_doc_unwarping=False):
-            pass
+        def __init__(self, lang="en", use_textline_orientation=True, use_doc_orientation_classify=False, use_doc_unwarping=False, enable_mkldnn=True):
+            self.enable_mkldnn = enable_mkldnn
 
     legacy = ocr._construct_paddle_engine(Legacy)
     assert isinstance(legacy, Legacy) and legacy._scene_ripper_v3 is False
     modern = ocr._construct_paddle_engine(Modern)
     assert isinstance(modern, Modern) and modern._scene_ripper_v3 is True
+    assert modern.enable_mkldnn is False
     assert ocr._paddle_lines([[[None, ("SCENE", 0.9)], [None, ("RIPPER", 0.8)]]]) == [("SCENE", 0.9), ("RIPPER", 0.8)]
     page = SimpleNamespace(get=lambda key, default=None: {"rec_texts": ["SCENE", "RIPPER"], "rec_scores": [0.95, 0.85]}.get(key, default))
     assert ocr._paddle_lines([page]) == [("SCENE", 0.95), ("RIPPER", 0.85)]

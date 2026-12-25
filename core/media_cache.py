@@ -9,15 +9,8 @@ import time
 from typing import Iterator
 
 from core.artifacts import ArtifactLease, ArtifactStore, ArtifactUnavailable
-from core.file_stamp import file_stamp
+from core.file_stamp import media_stamp as media_file_stamp
 from models.analysis_record import ArtifactRef
-
-
-def media_file_stamp(path: Path) -> tuple[int, ...] | None:
-    try:
-        return file_stamp(path)
-    except OSError:
-        return None
 
 
 @dataclass(frozen=True)

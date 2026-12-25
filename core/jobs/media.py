@@ -4,15 +4,8 @@ from hashlib import sha256
 from pathlib import Path
 from threading import Event
 
-from core.file_stamp import file_stamp
+from core.file_stamp import media_stamp as media_stamp
 from core.jobs.commits import StaleJobResult
-
-
-def media_stamp(path: Path) -> tuple[int, ...] | None:
-    try:
-        return file_stamp(path)
-    except OSError:
-        return None
 
 
 class FingerprintCancelled(Exception):

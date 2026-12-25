@@ -27,14 +27,25 @@ def file_stamp(path: Path) -> tuple[int, int, int, int, int]:
     if os.name == "nt":
         # Windows st_ctime is the creation time. FILE_BASIC_INFO.ChangeTime
         # tracks modifications, in 100 ns ticks since 1601.
-        with path.open("rb") as stream:
-            stat = os.fstat(stream.fileno())
+        fd = os.open(path, os.O_RDONLY | os.O_BINARY)
+        try:
+            stat = os.fstat(fd)
             info = _FileBasicInfo()
-            handle = msvcrt.get_osfhandle(stream.fileno())
+            handle = msvcrt.get_osfhandle(fd)
             if not _get_file_info(handle, 0, ctypes.byref(info), ctypes.sizeof(info)):
                 raise ctypes.WinError(ctypes.get_last_error())
             changed_ns = (info.ChangeTime - 116444736000000000) * 100
+        finally:
+            os.close(fd)
     else:
         stat = path.stat()
         changed_ns = stat.st_ctime_ns
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, changed_ns
+
+
+def media_stamp(path: Path | None) -> tuple[int, int, int, int, int] | None:
+    """Use identical stamps when queuing, validating and publishing media."""
+    try:
+        return file_stamp(path) if path is not None else None
+    except OSError:
+        return None
