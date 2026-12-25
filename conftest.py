@@ -9,7 +9,9 @@ import os
 import shutil
 import tempfile
 
-if not os.environ.get("SCENE_RIPPER_APP_SUPPORT_DIR", "").strip():
+# A value already in the environment may name the real folder, so it is replaced.
+# pytest-xdist workers keep the folder of the run that started them.
+if "PYTEST_XDIST_WORKER" not in os.environ:
     _support_dir = tempfile.mkdtemp(prefix="scene-ripper-tests-")
     os.environ["SCENE_RIPPER_APP_SUPPORT_DIR"] = _support_dir
     atexit.register(shutil.rmtree, _support_dir, ignore_errors=True)
