@@ -221,7 +221,7 @@ def test_corrupt_managed_preview_is_recomputed(monkeypatch, tmp_path):
 def _edit_keeping_mtime(path, data: bytes, before) -> None:
     """Rewrite the file with the same size, restore its mtime, and let the edit register.
 
-    The signature detects this edit through ``st_ctime_ns``. Linux stamps inode
+    The signature detects this edit through the change time. Linux stamps inode
     times from a coarse clock (one scheduler tick, typically 1-4 ms), so an edit
     made in the same tick as the baseline stat carries an identical ctime and is
     genuinely indistinguishable by stat alone -- the property under test is that
@@ -230,13 +230,15 @@ def _edit_keeping_mtime(path, data: bytes, before) -> None:
     """
     import os
     import time
+    from core.file_stamp import file_stamp
 
     assert len(data) == before.st_size, "the edit must keep the size to exercise the ctime path"
+    initial = file_stamp(path)
     for _ in range(400):
         path.write_bytes(data)
         os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
         after = path.stat()
-        if after.st_ctime_ns != before.st_ctime_ns:
+        if file_stamp(path)[-1] != initial[-1]:
             assert after.st_mtime_ns == before.st_mtime_ns
             return
         time.sleep(0.005)

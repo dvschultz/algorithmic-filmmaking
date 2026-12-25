@@ -10,6 +10,7 @@ import pytest
 from core.ffmpeg import estimate_extraction_size, extract_frames_batch
 
 
+@pytest.mark.good
 @pytest.mark.parametrize("mode,start,end,interval,expected", [
     ("all", 10, 20, 1, list(range(10, 20))),
     ("interval", 3, 23, 5, [3, 8, 13, 18]),
@@ -59,6 +60,7 @@ def _make_synthetic_video(path: Path, num_frames: int = 30, fps: float = 30.0) -
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.good
 class TestExtractFramesBatchAll:
     """Tests for 'all' extraction mode."""
 
@@ -98,6 +100,7 @@ class TestExtractFramesBatchAll:
         assert len(frames) <= 15
 
 
+@pytest.mark.good
 class TestExtractFramesBatchInterval:
     """Tests for 'interval' extraction mode."""
 
@@ -116,6 +119,7 @@ class TestExtractFramesBatchInterval:
         assert len(interval_frames) > 0
 
 
+@pytest.mark.good
 class TestExtractFramesBatchSmart:
     """Tests for 'smart' (scene-change) extraction mode."""
 
@@ -148,6 +152,7 @@ class TestExtractFramesBatchCancellation:
         assert frames == []
 
 
+@pytest.mark.good
 class TestExtractFramesBatchProgress:
     """Tests for the progress callback."""
 

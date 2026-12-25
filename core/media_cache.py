@@ -9,13 +9,13 @@ import time
 from typing import Iterator
 
 from core.artifacts import ArtifactLease, ArtifactStore, ArtifactUnavailable
+from core.file_stamp import file_stamp
 from models.analysis_record import ArtifactRef
 
 
 def media_file_stamp(path: Path) -> tuple[int, ...] | None:
     try:
-        stat = path.stat()
-        return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+        return file_stamp(path)
     except OSError:
         return None
 

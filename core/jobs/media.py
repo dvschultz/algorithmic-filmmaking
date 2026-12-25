@@ -4,19 +4,13 @@ from hashlib import sha256
 from pathlib import Path
 from threading import Event
 
+from core.file_stamp import file_stamp
 from core.jobs.commits import StaleJobResult
 
 
 def media_stamp(path: Path) -> tuple[int, ...] | None:
     try:
-        stat = path.stat()
-        return (
-            stat.st_dev,
-            stat.st_ino,
-            stat.st_size,
-            stat.st_mtime_ns,
-            stat.st_ctime_ns,
-        )
+        return file_stamp(path)
     except OSError:
         return None
 

@@ -139,6 +139,7 @@ def test_empty_word_data_is_recoverable(setup):
     assert compute.call_count == 2
 
 
+@pytest.mark.good
 def test_queued_publication_rejects_media_edit_with_restored_mtime(setup):
     import os
 
