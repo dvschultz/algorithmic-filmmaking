@@ -10,9 +10,11 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-import threading
 import time
 import urllib.parse
+from concurrent.futures import Future, ThreadPoolExecutor
+from http.client import HTTPConnection
+from unittest.mock import patch
 
 import httpx
 import pytest
@@ -26,6 +28,7 @@ from core.spine.chatgpt_oauth_flow import (
     OAuthTimeoutError,
     PKCEPair,
     TokenBlob,
+    _LoopbackServer,
     _pick_free_loopback_port,
     _redact_authorization,
     _try_extract_email_from_id_token,
@@ -123,61 +126,37 @@ class TestBuildAuthorizationURL:
 # --- Loopback listener -------------------------------------------------------
 
 
-def _fire_redirect(
-    port: int, query: str, *, host_header: str | None = None
-) -> None:
-    """Open a socket to the loopback listener and send an HTTP/1.1 GET."""
-    import socket
+def _receive_redirect(query: str, expected_state: str) -> AuthorizationCode:
+    """Let the OS choose a port and send the callback only once it is listening."""
+    ready: Future[int] = Future()
+    activate = _LoopbackServer.server_activate
 
-    host_line = host_header if host_header is not None else f"127.0.0.1:{port}"
-    request = (
-        f"GET /callback?{query} HTTP/1.1\r\n"
-        f"Host: {host_line}\r\n"
-        "Connection: close\r\n\r\n"
-    )
-    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    s.settimeout(5.0)
-    try:
-        s.connect(("127.0.0.1", port))
-        s.sendall(request.encode("ascii"))
-        s.recv(4096)  # drain
-    finally:
-        s.close()
+    def announce(server: _LoopbackServer) -> None:
+        activate(server)
+        ready.set_result(server.server_port)
+
+    with patch.object(_LoopbackServer, "server_activate", announce), ThreadPoolExecutor(max_workers=1) as pool:
+        result = pool.submit(run_loopback_listener, 0, expected_state, timeout_seconds=5)
+        client = HTTPConnection("127.0.0.1", ready.result(timeout=5), timeout=5)
+        try:
+            client.request("GET", f"/callback?{query}")
+            client.getresponse().read()
+        finally:
+            client.close()
+        return result.result()
 
 
 class TestLoopbackListener:
     def test_happy_path_returns_authorization_code(self):
-        port = _pick_free_loopback_port()
         state = "expected-state-value"
-
-        def deliver():
-            time.sleep(0.05)
-            _fire_redirect(port, f"code=abc123&state={state}")
-
-        t = threading.Thread(target=deliver)
-        t.start()
-        try:
-            result = run_loopback_listener(port, expected_state=state, timeout_seconds=5)
-        finally:
-            t.join()
+        result = _receive_redirect(f"code=abc123&state={state}", state)
         assert isinstance(result, AuthorizationCode)
         assert result.code == "abc123"
         assert result.state == state
 
     def test_state_mismatch_raises_cancelled(self):
-        port = _pick_free_loopback_port()
-
-        def deliver():
-            time.sleep(0.05)
-            _fire_redirect(port, "code=abc123&state=attacker-supplied")
-
-        t = threading.Thread(target=deliver)
-        t.start()
-        try:
-            with pytest.raises(OAuthCancelledError):
-                run_loopback_listener(port, expected_state="real-state", timeout_seconds=5)
-        finally:
-            t.join()
+        with pytest.raises(OAuthCancelledError):
+            _receive_redirect("code=abc123&state=attacker-supplied", "real-state")
 
     def test_timeout_raises_timeout_error(self):
         port = _pick_free_loopback_port()
@@ -185,19 +164,8 @@ class TestLoopbackListener:
             run_loopback_listener(port, expected_state="x", timeout_seconds=0.5)
 
     def test_error_param_in_redirect_raises_http_error(self):
-        port = _pick_free_loopback_port()
-
-        def deliver():
-            time.sleep(0.05)
-            _fire_redirect(port, "error=access_denied&state=x")
-
-        t = threading.Thread(target=deliver)
-        t.start()
-        try:
-            with pytest.raises(OAuthHTTPError) as excinfo:
-                run_loopback_listener(port, expected_state="x", timeout_seconds=5)
-        finally:
-            t.join()
+        with pytest.raises(OAuthHTTPError) as excinfo:
+            _receive_redirect("error=access_denied&state=x", "x")
         assert "access_denied" in str(excinfo.value)
 
 
