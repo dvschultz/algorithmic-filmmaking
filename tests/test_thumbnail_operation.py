@@ -127,89 +127,124 @@ def test_cache_tracks_source_range_dimensions_and_force(media, tmp_path, monkeyp
     ],
 )
 def test_gui_thumbnail_publication_owns_results(tmp_path, mode):
-    import os
-    import subprocess
-    import sys
+    import time
+    import threading
+    from pathlib import Path
+    from types import SimpleNamespace
+    from unittest.mock import patch, Mock
+    from PySide6.QtWidgets import QApplication
+    from PySide6.QtCore import QObject
+    from core.project import Project
+    from models.clip import Clip, Source
+    from ui.main_window import MainWindow
+    from ui.workers.thumbnail_worker import ThumbnailWorker
+    from ui.workers.thumbnail_delivery import ThumbnailDelivery
 
-    code = r"""
-import sys,time,threading
-from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import patch, Mock
-from PySide6.QtCore import QObject,QCoreApplication
-from core.project import Project
-from models.clip import Clip,Source
-from ui.workers.thumbnail_worker import ThumbnailWorker
-from ui.workers.thumbnail_delivery import ThumbnailDelivery
-app=QCoreApplication([])
-directory=Path(sys.argv[1]); mode=sys.argv[2]
-video=directory/'video.mp4'; video.write_bytes(b'video')
-source=Source(id='source',file_path=video,fps=30)
-clip=Clip(id='clip',source_id=source.id,start_frame=0,end_frame=30)
-project=Project.new(); project.add_source(source); project.add_clips([clip])
-assert project.save(directory/'project.json')
-before=project.path.read_bytes()
-window=QObject(); window.project=project
-window._dispatch_gui_reply=SimpleNamespace(is_current=lambda _: True)
-entered=threading.Event(); release=threading.Event(); main_thread=threading.get_ident()
-ready=[]; completed=[]; observer_threads=[]
-project.add_observer(lambda *args: observer_threads.append(threading.get_ident()))
-def generate(self, **kwargs):
-    entered.set(); assert release.wait(10)
-    path=kwargs['output_path']; path.write_bytes(b'thumbnail'); return path
-def launch():
-    worker=ThumbnailWorker(source,[clip],directory,project=project)
-    window.thumbnail_worker=worker
-    delivery=ThumbnailDelivery(window,worker,ready=lambda *args: ready.append(args),completed=lambda: completed.append(worker))
-    worker.start()
-    return worker
-with patch('core.thumbnail.ThumbnailGenerator.generate_clip_thumbnail',generate):
-    if mode=='stale_dispatch': project.replace_source_clips(source.id,[Clip(id='clip',source_id=source.id,start_frame=0,end_frame=30)])
-    worker=launch(); assert entered.wait(5)
-    assert clip.thumbnail_path is None
-    if mode=='cancel': worker.cancel()
-    elif mode=='close':
-        from ui.main_window import MainWindow
-        window._check_unsaved_changes=lambda: True
-        window.status_bar=Mock()
-        event=Mock()
-        MainWindow.closeEvent(window,event)
-        event.ignore.assert_called_once()
-    elif mode=='project': window.project=Project.new()
-    elif mode=='session': project.clear()
-    elif mode=='clip': project.replace_source_clips(source.id,[Clip(id='clip',source_id=source.id,start_frame=0,end_frame=30)])
-    elif mode=='range': clip.start_frame=5
-    elif mode=='fps': source.fps=60
-    elif mode=='media': video.write_bytes(b'changed')
-    elif mode=='prior': clip.thumbnail_path=directory/'manual.jpg'; clip.thumbnail_path.write_bytes(b'manual')
-    elif mode=='reply': window._dispatch_gui_reply.is_current=lambda _:False
-    elif mode=='restart': replacement=launch()
-    elif mode=='duplicate': worker.finished.emit(); assert not completed
-    release.set()
-    deadline=time.monotonic()+15
-    while window._active_thumbnail_workers and time.monotonic()<deadline:
-        app.processEvents(); time.sleep(.005)
-    assert not window._active_thumbnail_workers, 'native worker did not settle'
-    assert project.path is None or (directory/'project.json').read_bytes()==before, 'implicit project save'
-    assert all(thread==main_thread for thread in observer_threads)
-    if mode in ('success','duplicate','restart'):
-        assert clip.thumbnail_path and clip.thumbnail_path.is_file()
-        assert len(ready)==1 and len(completed)==1
-        assert project.is_dirty
-    else:
-        assert not ready
-        if mode=='prior': assert clip.thumbnail_path.read_bytes()==b'manual'
-        else: assert clip.thumbnail_path is None
-        if mode in ('clip','stale_dispatch'): assert project.clips_by_id['clip'].thumbnail_path is None
-"""
-    result = subprocess.run(
-        [sys.executable, "-c", code, str(tmp_path), mode],
-        capture_output=True,
-        text=True,
-        timeout=40,
-        env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
+    app = QApplication.instance() or QApplication([])
+    directory = Path(tmp_path)
+    video = directory / "video.mp4"
+    video.write_bytes(b"video")
+    source = Source(id="source", file_path=video, fps=30)
+    clip = Clip(id="clip", source_id=source.id, start_frame=0, end_frame=30)
+    project = Project.new()
+    project.add_source(source)
+    project.add_clips([clip])
+    assert project.save(directory / "project.json")
+    before = project.path.read_bytes()
+    window = QObject()
+    window.project = project
+    window._dispatch_gui_reply = SimpleNamespace(is_current=lambda _: True)
+    entered = threading.Event()
+    release = threading.Event()
+    main_thread = threading.get_ident()
+    ready = []
+    completed = []
+    observer_threads = []
+    project.add_observer(lambda *args: observer_threads.append(threading.get_ident()))
+
+    def generate(self, **kwargs):
+        entered.set()
+        assert release.wait(10)
+        path = kwargs["output_path"]
+        path.write_bytes(b"thumbnail")
+        return path
+
+    def launch():
+        worker = ThumbnailWorker(source, [clip], directory, project=project)
+        window.thumbnail_worker = worker
+        ThumbnailDelivery(
+            window,
+            worker,
+            ready=lambda *args: ready.append(args),
+            completed=lambda: completed.append(worker),
+        )
+        worker.start()
+        return worker
+
+    with patch("core.thumbnail.ThumbnailGenerator.generate_clip_thumbnail", generate):
+        if mode == "stale_dispatch":
+            project.replace_source_clips(
+                source.id,
+                [Clip(id="clip", source_id=source.id, start_frame=0, end_frame=30)],
+            )
+        worker = launch()
+        assert entered.wait(5)
+        assert clip.thumbnail_path is None
+        if mode == "cancel":
+            worker.cancel()
+        elif mode == "close":
+            window._check_unsaved_changes = lambda: True
+            window.status_bar = Mock()
+            event = Mock()
+            MainWindow.closeEvent(window, event)
+            event.ignore.assert_called_once()
+        elif mode == "project":
+            window.project = Project.new()
+        elif mode == "session":
+            project.clear()
+        elif mode == "clip":
+            project.replace_source_clips(
+                source.id,
+                [Clip(id="clip", source_id=source.id, start_frame=0, end_frame=30)],
+            )
+        elif mode == "range":
+            clip.start_frame = 5
+        elif mode == "fps":
+            source.fps = 60
+        elif mode == "media":
+            video.write_bytes(b"changed")
+        elif mode == "prior":
+            clip.thumbnail_path = directory / "manual.jpg"
+            clip.thumbnail_path.write_bytes(b"manual")
+        elif mode == "reply":
+            window._dispatch_gui_reply.is_current = lambda _: False
+        elif mode == "restart":
+            launch()
+        elif mode == "duplicate":
+            worker.finished.emit()
+            assert not completed
+        release.set()
+        deadline = time.monotonic() + 15
+        while window._active_thumbnail_workers and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(0.005)
+        assert not window._active_thumbnail_workers, "native worker did not settle"
+        assert (
+            project.path is None or (directory / "project.json").read_bytes() == before
+        ), "implicit project save"
+        assert all(thread == main_thread for thread in observer_threads)
+        if mode in ("success", "duplicate", "restart"):
+            assert clip.thumbnail_path and clip.thumbnail_path.is_file()
+            assert len(ready) == 1 and len(completed) == 1
+            assert project.is_dirty
+        else:
+            assert not ready
+            if mode == "prior":
+                assert clip.thumbnail_path.read_bytes() == b"manual"
+            else:
+                assert clip.thumbnail_path is None
+            if mode in ("clip", "stale_dispatch"):
+                assert project.clips_by_id["clip"].thumbnail_path is None
 
 
 def test_real_thumbnail_output_dimensions(tmp_path):

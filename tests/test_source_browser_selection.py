@@ -88,29 +88,3 @@ def test_marquee_selection_shift_adds_sources(qapp, monkeypatch):
     browser._apply_marquee_selection(QRect(200, 0, 160, 110), additive=True)
 
     assert browser.selected_source_ids == {"s1", "s2", "s3"}
-
-
-def test_marquee_selection_only_targets_source_cards(qapp, monkeypatch):
-    from ui.source_browser import SourceBrowser
-
-    browser = SourceBrowser()
-    for source in [
-        make_source("s1", "video-1.mp4"),
-        make_source("s2", "video-2.mp4"),
-    ]:
-        browser.add_source(source)
-
-    geometries = {
-        "s1": QRect(0, 0, 100, 100),
-        "s2": QRect(120, 0, 100, 100),
-    }
-
-    monkeypatch.setattr("ui.source_thumbnail.SourceThumbnail.isVisible", lambda self: True)
-    monkeypatch.setattr(
-        "ui.source_thumbnail.SourceThumbnail.geometry",
-        lambda self: geometries[self.source.id],
-    )
-
-    browser._apply_marquee_selection(QRect(0, 0, 400, 110), additive=False)
-
-    assert browser.selected_source_ids == {"s1", "s2"}

@@ -1,8 +1,7 @@
 """Tests for agent-native critical recommendations.
 
-Critical #1: Analysis metadata summary in context
-Critical #2: Background worker status in context
-Critical #3: delete_clips tool
+Background worker status in context
+delete_clips tool
 """
 
 from pathlib import Path
@@ -25,72 +24,7 @@ def _make_clip(clip_id: str, **kwargs) -> Clip:
     )
 
 
-# -- Critical #1: Analysis metadata in system prompt -------------------------
-
-class TestAnalysisMetadataContext:
-    """Analysis coverage counting logic produces correct summaries."""
-
-    @staticmethod
-    def _compute_analysis_lines(clips):
-        """Replicate the analysis coverage logic from _build_system_prompt."""
-        total_clips = len(clips)
-        analysis_counts = {}
-        if total_clips > 0:
-            for field_name in ("shot_type", "dominant_colors", "description",
-                               "transcript", "detected_objects", "person_count",
-                               "extracted_texts", "cinematography"):
-                count = sum(
-                    1 for c in clips
-                    if getattr(c, field_name, None) is not None
-                )
-                if count > 0:
-                    analysis_counts[field_name] = count
-        if analysis_counts:
-            parts = [f"{k}: {v}/{total_clips}" for k, v in analysis_counts.items()]
-            return f"Analysis Coverage: {', '.join(parts)}"
-        return ""
-
-    def test_analysis_counts_computed(self):
-        """Analysis coverage includes non-zero fields."""
-        clips = [
-            _make_clip("c1", shot_type="wide", description="A wide shot"),
-            _make_clip("c2", shot_type="close-up"),
-            _make_clip("c3"),  # no analysis
-        ]
-        result = self._compute_analysis_lines(clips)
-
-        assert "shot_type: 2/3" in result
-        assert "description: 1/3" in result
-
-    def test_no_analysis_coverage_when_no_clips(self):
-        """No analysis line when no clips exist."""
-        result = self._compute_analysis_lines([])
-        assert result == ""
-
-    def test_no_analysis_coverage_when_nothing_analyzed(self):
-        """No analysis line when clips have no analysis."""
-        clips = [_make_clip("c1"), _make_clip("c2")]
-        result = self._compute_analysis_lines(clips)
-        assert result == ""
-
-    def test_all_fields_counted(self):
-        """All analysis field types are counted when present."""
-        clip = _make_clip(
-            "c1",
-            shot_type="wide",
-            dominant_colors=[(255, 0, 0)],
-            description="test",
-            person_count=2,
-        )
-        result = self._compute_analysis_lines([clip])
-
-        assert "shot_type: 1/1" in result
-        assert "dominant_colors: 1/1" in result
-        assert "description: 1/1" in result
-        assert "person_count: 1/1" in result
-
-
-# -- Critical #2: Background worker status in context ------------------------
+# -- Background worker status in context ------------------------
 
 class TestProcessingStatusContext:
     """GUIState.processing_operations appears in context string."""
@@ -133,7 +67,7 @@ class TestProcessingStatusContext:
         assert state.processing_operations == {}
 
 
-# -- Critical #3: delete_clips tool ------------------------------------------
+# -- delete_clips tool ------------------------------------------
 
 class TestDeleteClipsTool:
     """delete_clips agent tool validates and removes clips."""

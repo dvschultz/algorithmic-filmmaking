@@ -11,6 +11,7 @@ from pathlib import Path
 from threading import Event, Lock
 from typing import TYPE_CHECKING, Any, Callable
 
+from core.file_stamp import media_stamp as _media_stamp
 from core.operations.contracts import OutcomeStatus
 
 if TYPE_CHECKING:
@@ -413,18 +414,6 @@ def run_transcription(
         )
         for i, task in enumerate(tasks)
     )
-
-
-def _media_stamp(path: Path | None) -> tuple[int, int, int, int, int] | None:
-    try:
-        stat = path.stat() if path is not None else None
-        return (
-            (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
-            if stat
-            else None
-        )
-    except OSError:
-        return None
 
 
 class TranscriptionApplication:

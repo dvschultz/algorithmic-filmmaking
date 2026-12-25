@@ -263,6 +263,6 @@ def test_generate_worker_runs_the_registry_and_keeps_the_recipe(qapp, monkeypatc
     assert delivered, "worker did not emit a sequence"
     result = delivered[0]
     assert worker.recipe is not None and worker.recipe.algorithm == "staccato"
-    assert worker.recipe.parameters["music_path"] == "/tmp/song.wav"
+    assert Path(worker.recipe.parameters["music_path"]) == Path("/tmp/song.wav")
     assert [c.id for c, _, _ in result] == [s["clip_id"] for s in worker.recipe.provider_outputs["slots"]]
     assert result.debug.total_slots == len(result)

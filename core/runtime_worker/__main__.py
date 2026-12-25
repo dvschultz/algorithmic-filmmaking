@@ -79,6 +79,10 @@ def _reader(
                 pending_cancels.add(task_id)  # cancel arrived before the task started
             continue
         inbox.put(message)
+        if message["type"] == "shutdown":
+            # The supervisor keeps stdin open until we exit. Do not hold its
+            # buffered reader lock while Python finalizes the interpreter.
+            return
 
 
 def main() -> int:

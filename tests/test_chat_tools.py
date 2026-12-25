@@ -724,7 +724,7 @@ class TestToolExecutor:
         assert result["success"] is False
         assert "json" in result["error"].lower()
 
-    def test_executor_busy_check_integration(self):
+    def test_executor_busy_check_integration(self, tool_executor_busy_clock):
         """Test ToolExecutor respects busy_check callback for tools with conflicts_with_workers."""
         from core.tool_executor import ToolExecutor
         from unittest.mock import MagicMock
@@ -750,6 +750,7 @@ class TestToolExecutor:
         # Should fail because busy_check returns True
         assert result["success"] is False
         assert "in progress" in result["error"].lower() or "waiting" in result["error"].lower()
+        assert tool_executor_busy_clock.sleep_calls == [1.0] * 30
 
 
 class TestSignalDeliveryGuards:

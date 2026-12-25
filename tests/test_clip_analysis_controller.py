@@ -5,6 +5,13 @@ import subprocess
 import sys
 
 import pytest
+from PySide6.QtCore import QObject
+from PySide6.QtWidgets import QApplication
+
+
+@pytest.fixture
+def qapp():
+    return QApplication.instance() or QApplication([])
 
 
 @pytest.mark.parametrize("mode", ["completed", "aborted_early", "aborted_late", "aborted_combined"])
@@ -131,127 +138,166 @@ def test_closed_controller_has_no_unowned_qt_callbacks():
         "observer_cancel",
     ],
 )
-def test_clip_pipeline_owns_native_completion(tmp_path, mode):
-    code = r"""
-import sys, time, threading
-from pathlib import Path
-from unittest.mock import Mock, patch
-from PySide6.QtCore import QCoreApplication, QObject
-from core.project import Project
-from core.settings import Settings
-from core.operations.contracts import ColorOutcome, ColorResult
-from core.operations.description import DescriptionOutcome
-from models.clip import Clip, Source
-from ui.workers.clip_analysis import ClipAnalysisController
-from ui.workers.color_worker import ColorAnalysisWorker
-from ui.workers.description_worker import DescriptionWorker
-app = QCoreApplication([])
-directory, mode = Path(sys.argv[1]), sys.argv[2]
-window = QObject(); window.project = project = Project.new()
-window.settings = Settings(); window.settings.description_model_tier = 'local'
-if mode == 'reply':
+def test_clip_pipeline_owns_native_completion(tmp_path, mode, qapp):
+    import threading
+    import time
     from types import SimpleNamespace
-    from ui.workers.gui_tool_reply import GuiToolReply
-    from ui.workers.gui_tool_mailbox import GuiToolMailbox
-    mailbox = GuiToolMailbox()
-    window._chat_worker = SimpleNamespace(_stop_requested=False,
-        is_gui_tool_pending=mailbox.is_pending, set_gui_tool_result=mailbox.submit)
-    window._dispatch_gui_reply = GuiToolReply.capture(window, 'analyze_all_live', mailbox.begin('analyze_all_live'))
-source = Source(file_path=directory/'video.mp4', fps=30)
-source.file_path.write_bytes(b'video')
-clip = Clip(source_id=source.id, start_frame=0, end_frame=30)
-clip.thumbnail_path = directory/'thumb.jpg'; clip.thumbnail_path.write_bytes(b'image')
-project.add_source(source); project.add_clips([clip])
-changes=[]
-project.add_observer(lambda event,data: changes.append([c.id for c in data]) if event=='clips_updated' else None)
-if mode == 'force': clip.dominant_colors = [(9,9,9)]
-project.save = Mock(side_effect=AssertionError('implicit save'))
-entered, release = threading.Event(), threading.Event()
-started = []; reports = []
-def color_run(self):
-    started.append('colors')
-    self.result = ColorResult(self.request.request_id, (ColorOutcome(clip.id, 'succeeded', ((1,2,3),)),))
-    self.analysis_completed.emit()
-    entered.set(); assert release.wait(10)
-def describe_run(self):
-    started.append('describe')
-    self.result = () if mode == 'partial' else (DescriptionOutcome(clip.id, 'succeeded', 'A scene', 'test'),)
-    self.description_completed.emit()
-controller = ClipAnalysisController(window, [clip], ['colors','describe'], force_rerun=mode=='force')
-if mode == 'observer_cancel':
-    project.add_observer(lambda event,data: controller.cancel() if event=='clips_updated' else None)
-controller.completed.connect(lambda owner, result: reports.append(result))
-def pump_until(predicate):
-    deadline = time.monotonic()+5
-    while not predicate() and time.monotonic() < deadline:
-        app.processEvents(); time.sleep(.002)
-    assert predicate(), 'timed out'
-with patch.object(ColorAnalysisWorker, 'run', color_run), patch.object(DescriptionWorker, 'run', describe_run):
-    if mode == 'start_error':
-        with patch.object(ColorAnalysisWorker, 'start', side_effect=RuntimeError('start failed')):
-            controller.start()
-        pump_until(lambda: bool(reports))
-        assert reports[0]['failed'] == [clip.id]
-        assert not controller.workers and not window._active_clip_analyses
-        sys.exit(0)
-    controller.start(); worker = controller.workers['colors']
-    assert entered.wait(5)
-    try:
-        for _ in range(10): app.processEvents(); time.sleep(.002)
-        assert started == ['colors'] and not reports
-        assert clip.dominant_colors == ([(9,9,9)] if mode=='force' else None)
-        if mode == 'cancel': controller.cancel()
-        if mode == 'project': window.project = Project.new()
-        if mode == 'reply': assert mailbox.wait(0) is None
-        if mode == 'session': project.session.session_id = 'replaced'
-        if mode == 'path': project.path = directory/'other.json'
-        if mode == 'clip': project.clips_by_id[clip.id] = Clip(id=clip.id, source_id=source.id, start_frame=0, end_frame=30)
-        if mode == 'source': project.sources_by_id[source.id] = Source(id=source.id, file_path=source.file_path, fps=30)
-        if mode == 'media': source.file_path.write_bytes(b'changed video')
-        if mode == 'range': clip.end_frame = 20
-        if mode == 'alias': window.color_worker = object()
-        if mode == 'duplicate':
-            worker.finished.emit()
-            for _ in range(5): app.processEvents()
-            assert started == ['colors'] and not reports
-        if mode == 'reset':
-            controller.cancel()
-            assert window.color_worker is None
-            assert controller in window._active_clip_analyses
-            assert worker.isRunning()
-    finally:
-        release.set(); assert worker.wait(5000)
-    if mode == 'native_exit_pending':
-        # QThread.finished can be delivered before the native thread is fully
-        # joined. The receiver must recheck rather than lose completion.
-        running_checks = iter([True])
-        native_is_running = worker.isRunning
-        worker.isRunning = lambda: next(running_checks, native_is_running())
-    pump_until(lambda: bool(reports))
-    assert not controller.workers and not window._active_clip_analyses
-    project.save.assert_not_called()
-    if mode in ('success','duplicate','force','native_exit_pending'):
-        assert started == ['colors','describe']
-        assert clip.dominant_colors == [(1,2,3)] and clip.description == 'A scene'
-        assert reports[0]['succeeded'] == [clip.id]
-        assert changes == [[clip.id], [clip.id]], 'publication should refresh each operation once'
-    elif mode == 'partial':
-        assert clip.dominant_colors == [(1,2,3)] and clip.description is None
-        assert reports[0]['failed'] == [clip.id]
-    else:
-        assert clip.dominant_colors == ([(1,2,3)] if mode=='observer_cancel' else None)
-        assert clip.description is None
-        assert reports[0]['failed'] == [clip.id]
-    assert len(reports) == 1
-"""
-    result = subprocess.run(
-        [sys.executable, "-c", code, str(tmp_path), mode],
-        capture_output=True,
-        text=True,
-        timeout=30,
-        env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
+    from unittest.mock import Mock, patch
+
+    from core.operations.contracts import ColorOutcome, ColorResult
+    from core.operations.description import DescriptionOutcome
+    from core.project import Project
+    from core.settings import Settings
+    from models.clip import Clip, Source
+    from ui.workers.clip_analysis import ClipAnalysisController
+    from ui.workers.color_worker import ColorAnalysisWorker
+    from ui.workers.description_worker import DescriptionWorker
+
+    window = QObject()
+    window.project = project = Project.new()
+    window.settings = Settings()
+    window.settings.description_model_tier = 'local'
+    if mode == 'reply':
+        from ui.workers.gui_tool_mailbox import GuiToolMailbox
+        from ui.workers.gui_tool_reply import GuiToolReply
+
+        mailbox = GuiToolMailbox()
+        window._chat_worker = SimpleNamespace(
+            _stop_requested=False,
+            is_gui_tool_pending=mailbox.is_pending,
+            set_gui_tool_result=mailbox.submit,
+        )
+        window._dispatch_gui_reply = GuiToolReply.capture(
+            window, 'analyze_all_live', mailbox.begin('analyze_all_live')
+        )
+    source = Source(file_path=tmp_path / 'video.mp4', fps=30)
+    source.file_path.write_bytes(b'video')
+    clip = Clip(source_id=source.id, start_frame=0, end_frame=30)
+    clip.thumbnail_path = tmp_path / 'thumb.jpg'
+    clip.thumbnail_path.write_bytes(b'image')
+    project.add_source(source)
+    project.add_clips([clip])
+    changes = []
+    project.add_observer(
+        lambda event, data: changes.append([item.id for item in data])
+        if event == 'clips_updated' else None
     )
-    assert result.returncode == 0, result.stdout + result.stderr
+    if mode == 'force':
+        clip.dominant_colors = [(9, 9, 9)]
+    project.save = Mock(side_effect=AssertionError('implicit save'))
+    entered, release = threading.Event(), threading.Event()
+    started = []
+    reports = []
+
+    def color_run(worker):
+        started.append('colors')
+        worker.result = ColorResult(
+            worker.request.request_id,
+            (ColorOutcome(clip.id, 'succeeded', ((1, 2, 3),)),),
+        )
+        worker.analysis_completed.emit()
+        entered.set()
+        assert release.wait(10)
+
+    def describe_run(worker):
+        started.append('describe')
+        worker.result = (
+            () if mode == 'partial'
+            else (DescriptionOutcome(clip.id, 'succeeded', 'A scene', 'test'),)
+        )
+        worker.description_completed.emit()
+
+    controller = ClipAnalysisController(
+        window, [clip], ['colors', 'describe'], force_rerun=mode == 'force'
+    )
+    if mode == 'observer_cancel':
+        project.add_observer(
+            lambda event, data: controller.cancel() if event == 'clips_updated' else None
+        )
+    controller.completed.connect(lambda owner, result: reports.append(result))
+
+    def pump_until(predicate):
+        deadline = time.monotonic() + 5
+        while not predicate() and time.monotonic() < deadline:
+            qapp.processEvents()
+            time.sleep(.002)
+        assert predicate(), 'timed out'
+
+    with patch.object(ColorAnalysisWorker, 'run', color_run), \
+            patch.object(DescriptionWorker, 'run', describe_run):
+        if mode == 'start_error':
+            with patch.object(ColorAnalysisWorker, 'start', side_effect=RuntimeError('start failed')):
+                controller.start()
+            pump_until(lambda: bool(reports))
+            assert reports[0]['failed'] == [clip.id]
+            assert not controller.workers and not window._active_clip_analyses
+            return
+        controller.start()
+        worker = controller.workers['colors']
+        assert entered.wait(5)
+        try:
+            for _ in range(10):
+                qapp.processEvents()
+                time.sleep(.002)
+            assert started == ['colors'] and not reports
+            assert clip.dominant_colors == ([(9, 9, 9)] if mode == 'force' else None)
+            if mode == 'cancel':
+                controller.cancel()
+            if mode == 'project':
+                window.project = Project.new()
+            if mode == 'reply':
+                assert mailbox.wait(0) is None
+            if mode == 'session':
+                project.session.session_id = 'replaced'
+            if mode == 'path':
+                project.path = tmp_path / 'other.json'
+            if mode == 'clip':
+                project.clips_by_id[clip.id] = Clip(
+                    id=clip.id, source_id=source.id, start_frame=0, end_frame=30
+                )
+            if mode == 'source':
+                project.sources_by_id[source.id] = Source(
+                    id=source.id, file_path=source.file_path, fps=30
+                )
+            if mode == 'media':
+                source.file_path.write_bytes(b'changed video')
+            if mode == 'range':
+                clip.end_frame = 20
+            if mode == 'alias':
+                window.color_worker = object()
+            if mode == 'duplicate':
+                worker.finished.emit()
+                for _ in range(5):
+                    qapp.processEvents()
+                assert started == ['colors'] and not reports
+            if mode == 'reset':
+                controller.cancel()
+                assert window.color_worker is None
+                assert controller in window._active_clip_analyses
+                assert worker.isRunning()
+        finally:
+            release.set()
+            assert worker.wait(5000)
+        if mode == 'native_exit_pending':
+            running_checks = iter([True])
+            native_is_running = worker.isRunning
+            worker.isRunning = lambda: next(running_checks, native_is_running())
+        pump_until(lambda: bool(reports))
+        assert not controller.workers and not window._active_clip_analyses
+        project.save.assert_not_called()
+        if mode in ('success', 'duplicate', 'force', 'native_exit_pending'):
+            assert started == ['colors', 'describe']
+            assert clip.dominant_colors == [(1, 2, 3)] and clip.description == 'A scene'
+            assert reports[0]['succeeded'] == [clip.id]
+            assert changes == [[clip.id], [clip.id]]
+        elif mode == 'partial':
+            assert clip.dominant_colors == [(1, 2, 3)] and clip.description is None
+            assert reports[0]['failed'] == [clip.id]
+        else:
+            assert clip.dominant_colors == ([(1, 2, 3)] if mode == 'observer_cancel' else None)
+            assert clip.description is None
+            assert reports[0]['failed'] == [clip.id]
+        assert len(reports) == 1
 
 
 def test_description_worker_construction_does_not_import_inference():

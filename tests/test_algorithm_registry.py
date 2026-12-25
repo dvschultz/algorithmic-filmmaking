@@ -4,6 +4,7 @@ Pilot algorithms are Hatchet Job (``shuffle``) and Chromatics (``color``).
 """
 
 from copy import deepcopy
+from functools import partial
 import json
 from pathlib import Path
 import subprocess
@@ -437,7 +438,8 @@ def test_sequence_tab_generate_and_apply_persists_recipe_with_realized_transform
     tab.close()
 
 
-def test_dice_roll_worker_records_recipe_and_prerenders_realized_transforms(qapp, monkeypatch):
+@pytest.mark.parametrize("seed, expect_render", [(1, True), (43, False)])
+def test_dice_roll_worker_records_recipe_and_prerenders_realized_transforms(qapp, monkeypatch, seed, expect_render):
     from ui.dialogs.dice_roll_dialog import DiceRollWorker
 
     project = _project(6)
@@ -447,6 +449,8 @@ def test_dice_roll_worker_records_recipe_and_prerenders_realized_transforms(qapp
         rendered.extend(clips_with_transforms)
         return [(clip, source, None if not any(t.values()) else Path("/tmp/x.mp4")) for clip, source, t in clips_with_transforms]
 
+    # A valid roll may flip none of the six clips and skip prerender entirely.
+    monkeypatch.setattr("ui.dialogs.dice_roll_dialog.run_registry_algorithm", partial(run_registry_algorithm, seed=seed))
     monkeypatch.setattr("ui.dialogs.dice_roll_dialog.prerender_batch", fake_prerender)
     monkeypatch.setattr("ui.dialogs.dice_roll_dialog.get_transform_cache_dir", lambda: Path("/tmp"))
     worker = DiceRollWorker(_pairs(project), hflip=True, vflip=False, reverse=False)
@@ -454,11 +458,13 @@ def test_dice_roll_worker_records_recipe_and_prerenders_realized_transforms(qapp
     worker.finished_sequence.connect(results.append)
     worker.run()
     assert results and worker.recipe is not None
-    assert worker.recipe.parameters["hflip"] is True and worker.recipe.seed is not None
+    assert worker.recipe.parameters["hflip"] is True and worker.recipe.seed == seed
     assert [(t["hflip"], t["vflip"], t["reverse"]) for _, _, t in results[0]] == [
         (e.hflip, e.vflip, e.reverse) for e in worker.recipe.realized
     ]
-    assert [t["hflip"] for _, _, t in rendered] == [e.hflip for e in worker.recipe.realized]
+    flips = [e.hflip for e in worker.recipe.realized]
+    assert any(flips) is expect_render
+    assert [t["hflip"] for _, _, t in rendered] == (flips if expect_render else [])
 
 
 # --- Review follow-ups (run 20260909-012153) ----------------------------------

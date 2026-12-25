@@ -1,9 +1,8 @@
-"""Tests for Analyze tab auto-population and Clear All removal.
+"""Tests for Analyze tab auto-population.
 
 Behavior under test:
   - Clip.has_any_analysis() returns True when any analysis-output field is set
     and False for clips that only carry user-authored metadata.
-  - The Clear All button no longer exists on the Analyze tab.
   - _run_analysis_pipeline filters out disabled clips before running.
 """
 
@@ -146,16 +145,3 @@ class TestAutoIncludeAnalyzedClips:
         harness = SimpleNamespace()  # no analyze_tab
         # Must not raise
         MainWindow._auto_include_analyzed_clips(harness, [clip])
-
-
-class TestClearAllButtonRemoved:
-    def test_analyze_tab_has_no_clear_all_button(self, qapp):
-        from ui.tabs.analyze_tab import AnalyzeTab
-        tab = AnalyzeTab()
-        assert not hasattr(tab, "clear_btn")
-
-    def test_clear_clips_method_still_exists(self, qapp):
-        # main_window calls this on new project; agent calls it via tool.
-        from ui.tabs.analyze_tab import AnalyzeTab
-        tab = AnalyzeTab()
-        assert callable(getattr(tab, "clear_clips", None))

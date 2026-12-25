@@ -91,21 +91,24 @@ def get_managed_package_search_paths() -> list[Path]:
 
     search_paths.append(get_managed_packages_dir())
 
-    # Include standalone Python's site-packages for native extension packages
-    # (e.g., mlx with Metal) that can't be installed via --target.
+    site_packages = get_managed_python_site_packages()
+    if site_packages is not None:
+        search_paths.append(site_packages)
+    return search_paths
+
+
+def get_managed_python_site_packages() -> Path | None:
+    """Find native wheels installed directly into the standalone Python."""
     python_dir = get_managed_python_dir()
-    import sys as _sys
-    if _sys.platform == "darwin":
+    if sys.platform in {"darwin", "linux"}:
         for sp in sorted(python_dir.glob("lib/python3.*/site-packages"), reverse=True):
             if sp.is_dir():
-                search_paths.append(sp)
-                break
-    elif _sys.platform == "win32":
+                return sp
+    elif sys.platform == "win32":
         sp = python_dir / "Lib" / "site-packages"
         if sp.is_dir():
-            search_paths.append(sp)
-
-    return search_paths
+            return sp
+    return None
 
 
 def get_managed_python_dir() -> Path:

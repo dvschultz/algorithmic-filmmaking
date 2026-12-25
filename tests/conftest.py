@@ -3,6 +3,7 @@
 import sys
 import os
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Optional
 
 import pytest
@@ -61,6 +62,22 @@ def qt_widget_lifetime():
             if isValid(widget):
                 widget.deleteLater()
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+@pytest.fixture
+def tool_executor_busy_clock(monkeypatch):
+    """Advance ToolExecutor's retry clock without changing process-wide time."""
+    from core import tool_executor
+
+    clock = SimpleNamespace(now=0.0, sleep_calls=[])
+
+    def sleep(seconds: float) -> None:
+        clock.sleep_calls.append(seconds)
+        clock.now += seconds
+
+    fake_time = SimpleNamespace(time=lambda: clock.now, sleep=sleep)
+    monkeypatch.setattr(tool_executor, "time", fake_time)
+    return clock
 
 
 @pytest.fixture

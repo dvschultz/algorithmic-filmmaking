@@ -263,6 +263,7 @@ def test_transcribe_empty_segments_treated_as_success(tmp_path):
 def test_face_embeddings_unloads_model_on_success(tmp_path):
     project = _build_project(tmp_path, n_clips=2)
     with patch("core.analysis.faces._load_insightface"), \
+         patch("core.operations.faces.face_environment", return_value={"packages": {}, "available_providers": []}), \
          patch("core.analysis.faces.extract_faces_from_clip", return_value=[]), \
          patch("core.analysis.faces.unload_model") as mock_unload:
         face_embeddings(project)
@@ -275,6 +276,7 @@ def test_face_embeddings_unloads_model_on_exception(tmp_path):
         "core.analysis.faces.extract_faces_from_clip",
         side_effect=RuntimeError("boom"),
     ), patch("core.analysis.faces._load_insightface"), \
+         patch("core.operations.faces.face_environment", return_value={"packages": {}, "available_providers": []}), \
          patch("core.analysis.faces.unload_model") as mock_unload:
         face_embeddings(project)
     # Per-clip errors are aggregated, not raised — but unload still runs.

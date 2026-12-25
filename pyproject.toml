@@ -85,6 +85,9 @@ testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
 asyncio_mode = "strict"
+markers = [
+    "good: regression reported by a real PR or local agent run (see test audit in the PR)",
+]
 
 [tool.mypy]
 python_version = "3.11"

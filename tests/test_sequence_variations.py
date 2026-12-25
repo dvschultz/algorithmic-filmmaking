@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import json
+import os
 import subprocess
 import sys
 
@@ -165,14 +166,19 @@ def test_cli_sequence_commands_generate_inspect_and_vary(tmp_path):
     root = Path(__file__).resolve().parents[1]
 
     def run(*args):
+        env = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "TEMP", "TMP") if k in os.environ}
+        env.update(QT_QPA_PLATFORM="offscreen", HOME=str(tmp_path), USERPROFILE=str(tmp_path),
+                   SCENE_RIPPER_APP_SUPPORT_DIR=str(tmp_path / "support"))
         completed = subprocess.run(
             [sys.executable, "-m", "cli.main", "--json", "sequence", *args],
-            cwd=root, capture_output=True, text=True, env={"QT_QPA_PLATFORM": "offscreen", "PATH": "/usr/bin:/bin", "HOME": str(tmp_path)},
+            cwd=root, capture_output=True, text=True, env=env,
         )
-        return completed.returncode, completed.stdout
+        output = completed.stdout if completed.returncode == 0 else completed.stdout + completed.stderr
+        return completed.returncode, output
 
     code, out = run("algorithms")
-    assert code == 0 and {a["key"] for a in json.loads(out)["algorithms"]} >= {"shuffle", "color", "storyteller"}
+    assert code == 0, out
+    assert {a["key"] for a in json.loads(out)["algorithms"]} >= {"shuffle", "color", "storyteller"}
     code, out = run("generate", str(path), "shuffle", "--seed", "4", "--name", "CLI")
     assert code == 0, out
     generated = json.loads(out)

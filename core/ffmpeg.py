@@ -3,6 +3,7 @@
 import logging
 import subprocess
 import threading
+from functools import lru_cache
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -335,6 +336,16 @@ def estimate_extraction_size(
     return estimated_bytes, frame_count
 
 
+@lru_cache(maxsize=4)
+def _frame_sync_flags(ffmpeg_path: str) -> tuple[str, str]:
+    """Preserve frame ordinals on both FFmpeg 4.4 and builds without -vsync."""
+    help_text = subprocess.run(
+        [ffmpeg_path, "-hide_banner", "-h", "full"], capture_output=True,
+        timeout=30, **get_subprocess_kwargs(),
+    ).stdout
+    return ("-fps_mode", "passthrough") if b"-fps_mode" in help_text else ("-vsync", "0")
+
+
 def extract_frames_batch(
     video_path: Path,
     output_dir: Path,
@@ -408,7 +419,7 @@ def extract_frames_batch(
     cmd = [
         ffmpeg_path, "-v", "error", "-nostdin", "-n", "-i", str(video_path),
         "-map", "0:v:0", "-an", "-vf", ",".join(filters),
-        "-enc_time_base", "1:1", "-vsync", "0", "-frame_pts", "1",
+        "-enc_time_base", "1:1", *_frame_sync_flags(ffmpeg_path), "-frame_pts", "1",
         str(output_dir / "frame_%06d.png"),
     ]
 

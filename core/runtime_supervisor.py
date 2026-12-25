@@ -94,7 +94,19 @@ class WorkerLaunch:
 
     def command(self) -> list[str]:
         # -s: no user site-packages; -P: do not prepend cwd (the staging dir) to sys.path.
-        return [str(self.interpreter), "-X", "utf8", "-s", "-P", "-m", "runtime_worker"]
+        command = [str(self.interpreter), "-X", "utf8", "-s", "-P"]
+        if self.package_paths:
+            # A managed interpreter launched from an AppImage can lose
+            # PYTHONPATH. Pass the trusted roots as data, ahead of site packages.
+            return [*command, "-c", (
+                "import runpy, sys; sys.path[:0] = sys.argv[1:]; del sys.argv[1:]; "
+                "runpy.run_module('runtime_worker', run_name='__main__', alter_sys=True)"
+            ), *self._import_paths()]
+        return [*command, "-m", "runtime_worker"]
+
+    def _import_paths(self) -> list[str]:
+        roots = [self.worker_root, self.engine_root, *self.package_paths]
+        return list(dict.fromkeys(str(p) for p in roots if p is not None))
 
     def environment(self) -> dict[str, str]:
         env = {
@@ -102,11 +114,7 @@ class WorkerLaunch:
             if not key.startswith(("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV"))
         }
         env.update(self.env)
-        pythonpath = [str(self.worker_root)]
-        if self.engine_root is not None and str(self.engine_root) not in pythonpath:
-            pythonpath.append(str(self.engine_root))
-        pythonpath.extend(str(p) for p in self.package_paths)
-        env["PYTHONPATH"] = os.pathsep.join(pythonpath)
+        env["PYTHONPATH"] = os.pathsep.join(self._import_paths())
         env["SCENE_RIPPER_WORKER_PROCESS"] = "1"  # isolated() never re-forwards inside a worker
         env.update(_host_context_env())
         env["PYTHONUNBUFFERED"] = "1"
@@ -262,6 +270,7 @@ def default_launch(
 
 def _runtime_lives_in_managed_packages(family: str, managed_paths: tuple[Path, ...]) -> bool:
     """Whether the family's runtime module resolves from a managed package directory."""
+    import importlib.machinery
     import importlib.util
 
     from core.runtime_profiles import family_probe_module
@@ -272,7 +281,11 @@ def _runtime_lives_in_managed_packages(family: str, managed_paths: tuple[Path, .
     try:
         spec = importlib.util.find_spec(module)
     except (ImportError, ValueError):
-        return False
+        spec = None
+    if spec is None:
+        # Standalone pip can install wheels outside the host's import path.
+        # Probe their location without importing native code into the host.
+        spec = importlib.machinery.PathFinder.find_spec(module, [str(p) for p in managed_paths])
     origin = Path(spec.origin).resolve() if spec is not None and spec.origin else None
     if origin is None:
         return False

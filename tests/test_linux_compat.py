@@ -9,7 +9,6 @@ import os
 import stat
 import sys
 import tarfile
-from pathlib import Path
 from unittest.mock import patch, MagicMock
 
 import pytest
@@ -359,105 +358,73 @@ class TestExtractTarBinary:
 # core/analysis/faces.py — GPU provider detection
 # ---------------------------------------------------------------------------
 
-@pytest.mark.skipif(sys.platform == "win32", reason="insightface not available on Windows CI")
 class TestFacesGpuProviderDetection:
-    """Test platform-agnostic GPU provider detection in _load_insightface."""
+    """Test provider selection without importing the optional InsightFace package."""
 
-    def test_cuda_selected_when_available(self):
-        """Should select CUDA provider when available (Linux GPU)."""
+    @staticmethod
+    def _load_model(tmp_path, monkeypatch, available):
         from core.analysis import faces
 
-        mock_onnxruntime = MagicMock()
-        mock_onnxruntime.get_available_providers.return_value = [
-            "CUDAExecutionProvider", "CPUExecutionProvider"
-        ]
-
+        if available is None:
+            monkeypatch.setitem(sys.modules, "onnxruntime", None)
+        else:
+            mock_onnxruntime = MagicMock()
+            mock_onnxruntime.get_available_providers.return_value = available
+            monkeypatch.setitem(sys.modules, "onnxruntime", mock_onnxruntime)
         mock_face_analysis = MagicMock()
+        face_analysis_factory = MagicMock(return_value=mock_face_analysis)
+        model_dir = (tmp_path / "insightface" / "models" / "buffalo_l").resolve()
+        weights = MagicMock(directory=model_dir, unchanged=MagicMock(return_value=True))
+        monkeypatch.setattr(faces, "_model", None)
+        monkeypatch.setattr(faces, "_get_model_cache_dir", lambda: tmp_path)
+        monkeypatch.setattr(faces, "_stage_face_weights", lambda _root: weights)
+        monkeypatch.setattr(
+            faces,
+            "ensure_face_detection_runtime_available",
+            lambda: face_analysis_factory,
+        )
 
-        with patch.dict("sys.modules", {"onnxruntime": mock_onnxruntime}), \
-             patch.object(faces, "_model", None), \
-             patch.object(faces, "_model_lock", __enter__=MagicMock(return_value=None), __exit__=MagicMock(return_value=False)), \
-             patch("core.analysis.faces._get_model_cache_dir", return_value=Path("/tmp/test_cache")), \
-             patch("insightface.app.FaceAnalysis", return_value=mock_face_analysis):
+        assert faces._load_insightface() is mock_face_analysis
+        mock_face_analysis.prepare.assert_called_once_with(ctx_id=0, det_size=(640, 640))
+        assert mock_face_analysis._scene_ripper_weights is weights
+        return face_analysis_factory
 
-            # We need to actually test the provider detection logic.
-            # Since _load_insightface uses a lock, let's test the detection logic directly.
-            providers = ["CPUExecutionProvider"]
-            try:
-                available = mock_onnxruntime.get_available_providers()
-                if "CUDAExecutionProvider" in available:
-                    providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
-                elif "CoreMLExecutionProvider" in available:
-                    providers = ["CoreMLExecutionProvider", "CPUExecutionProvider"]
-            except ImportError:
-                pass
+    def test_cuda_selected_when_available(self, tmp_path, monkeypatch):
+        factory = self._load_model(
+            tmp_path, monkeypatch, ["CUDAExecutionProvider", "CPUExecutionProvider"]
+        )
+        factory.assert_called_once_with(
+            name="buffalo_l",
+            root=str(tmp_path / "insightface"),
+            providers=["CUDAExecutionProvider", "CPUExecutionProvider"],
+        )
 
-            assert providers == ["CUDAExecutionProvider", "CPUExecutionProvider"]
-
-    def test_coreml_selected_on_macos(self):
-        """Should select CoreML provider when CUDA not available but CoreML is."""
-        mock_onnxruntime = MagicMock()
-        mock_onnxruntime.get_available_providers.return_value = [
+    def test_coreml_selected_when_available(self, tmp_path, monkeypatch):
+        factory = self._load_model(
+            tmp_path, monkeypatch, ["CoreMLExecutionProvider", "CPUExecutionProvider"]
+        )
+        assert factory.call_args.kwargs["providers"] == [
             "CoreMLExecutionProvider", "CPUExecutionProvider"
         ]
 
-        providers = ["CPUExecutionProvider"]
-        available = mock_onnxruntime.get_available_providers()
-        if "CUDAExecutionProvider" in available:
-            providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
-        elif "CoreMLExecutionProvider" in available:
-            providers = ["CoreMLExecutionProvider", "CPUExecutionProvider"]
+    def test_cpu_fallback_when_no_gpu(self, tmp_path, monkeypatch):
+        factory = self._load_model(tmp_path, monkeypatch, ["CPUExecutionProvider"])
+        assert factory.call_args.kwargs["providers"] == ["CPUExecutionProvider"]
 
-        assert providers == ["CoreMLExecutionProvider", "CPUExecutionProvider"]
+    def test_cpu_fallback_when_onnxruntime_missing(self, tmp_path, monkeypatch):
+        factory = self._load_model(tmp_path, monkeypatch, None)
+        assert factory.call_args.kwargs["providers"] == ["CPUExecutionProvider"]
 
-    def test_cpu_fallback_when_no_gpu(self):
-        """Should fall back to CPU when no GPU providers available."""
-        mock_onnxruntime = MagicMock()
-        mock_onnxruntime.get_available_providers.return_value = [
-            "CPUExecutionProvider"
+    def test_cuda_takes_priority_over_coreml(self, tmp_path, monkeypatch):
+        factory = self._load_model(
+            tmp_path,
+            monkeypatch,
+            [
+                "CUDAExecutionProvider",
+                "CoreMLExecutionProvider",
+                "CPUExecutionProvider",
+            ],
+        )
+        assert factory.call_args.kwargs["providers"] == [
+            "CUDAExecutionProvider", "CPUExecutionProvider"
         ]
-
-        providers = ["CPUExecutionProvider"]
-        available = mock_onnxruntime.get_available_providers()
-        if "CUDAExecutionProvider" in available:
-            providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
-        elif "CoreMLExecutionProvider" in available:
-            providers = ["CoreMLExecutionProvider", "CPUExecutionProvider"]
-
-        assert providers == ["CPUExecutionProvider"]
-
-    def test_cpu_fallback_when_onnxruntime_missing(self):
-        """Should fall back to CPU when onnxruntime not installed."""
-        providers = ["CPUExecutionProvider"]
-        try:
-            raise ImportError("No module named 'onnxruntime'")
-        except ImportError:
-            pass
-
-        assert providers == ["CPUExecutionProvider"]
-
-    def test_cuda_takes_priority_over_coreml(self):
-        """When both CUDA and CoreML available, CUDA should win."""
-        mock_onnxruntime = MagicMock()
-        mock_onnxruntime.get_available_providers.return_value = [
-            "CUDAExecutionProvider", "CoreMLExecutionProvider", "CPUExecutionProvider"
-        ]
-
-        providers = ["CPUExecutionProvider"]
-        available = mock_onnxruntime.get_available_providers()
-        if "CUDAExecutionProvider" in available:
-            providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
-        elif "CoreMLExecutionProvider" in available:
-            providers = ["CoreMLExecutionProvider", "CPUExecutionProvider"]
-
-        assert providers == ["CUDAExecutionProvider", "CPUExecutionProvider"]
-
-    def test_faces_py_no_platform_guard(self):
-        """Verify the faces.py source no longer has platform guard around providers."""
-        source = Path(__file__).parent.parent / "core" / "analysis" / "faces.py"
-        content = source.read_text()
-        # The old code had: if sys.platform == "darwin": ... CoreMLExecutionProvider
-        # The new code checks providers unconditionally
-        assert 'if sys.platform == "darwin":' not in content.split("# Detect execution providers")[1].split("try:")[0] if "# Detect execution providers" in content else True
-        # Simpler check: CUDA should now be in the source
-        assert "CUDAExecutionProvider" in content

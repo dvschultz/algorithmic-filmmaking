@@ -432,11 +432,13 @@ def test_seek_retains_video_and_audio_with_nonzero_source_pts(ffmpeg, tmp_path):
     assert np.sqrt(np.mean(samples[1000:47000] ** 2)) > 0.05
 
 
+@pytest.mark.good
 def test_cancel_terminates_an_active_encoder(ffmpeg, tmp_path, monkeypatch):
     import time
 
     processes = []
     start = time.monotonic()
+    cancel_requested = False
     popen = subprocess.Popen
 
     def capture(*args, **kwargs):
@@ -444,11 +446,21 @@ def test_cancel_terminates_an_active_encoder(ffmpeg, tmp_path, monkeypatch):
         processes.append(process)
         return process
 
+    def should_cancel():
+        nonlocal cancel_requested
+        if time.monotonic() - start >= 0.2:
+            cancel_requested = True
+        return cancel_requested
+
     monkeypatch.setattr("core.sequence_export.subprocess.Popen", capture)
-    config = ExportConfig(tmp_path / "unused.mp4", cancel_check=lambda: time.monotonic() - start > 0.2)
+    config = ExportConfig(tmp_path / "unused.mp4", cancel_check=should_cancel)
     assert not SequenceExporter(ffmpeg)._run_ffmpeg([
-        ffmpeg, "-v", "error", "-re", "-f", "lavfi", "-i", "color=size=64x64:rate=24", "-f", "null", "-",
+        ffmpeg, "-v", "error", "-re", "-f", "lavfi", "-i", "color=size=64x64:rate=24",
+        "-t", "8", "-f", "null", "-",
     ], config, timeout=10)
+    elapsed = time.monotonic() - start
+    assert cancel_requested
+    assert elapsed < 5
     assert len(processes) == 1 and processes[0].poll() is not None
 
 
