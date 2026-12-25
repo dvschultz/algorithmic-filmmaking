@@ -147,6 +147,12 @@ def _receive_redirect(query: str, expected_state: str) -> AuthorizationCode:
 
 
 class TestLoopbackListener:
+    @pytest.fixture(autouse=True)
+    def local_server_name(self, monkeypatch):
+        # HTTPServer.server_bind does a reverse lookup before listen(). The
+        # runner's DNS can take 35s even for 127.0.0.1. Keep real loopback I/O.
+        monkeypatch.setattr("socket.getfqdn", lambda host: "localhost")
+
     def test_happy_path_returns_authorization_code(self):
         state = "expected-state-value"
         result = _receive_redirect(f"code=abc123&state={state}", state)
