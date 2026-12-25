@@ -23,7 +23,17 @@ jobs:
           cache: pip
 
       - name: Install FFmpeg
-        run: choco install ffmpeg -y
+        shell: pwsh
+        run: |
+          choco install ffmpeg -y
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # Terminating Chocolatey's shim leaves the encoder holding the pipes.
+          # Launch the actual binary for cancellation and decoding tests.
+          $exe = Get-ChildItem "$env:ChocolateyInstall\lib\ffmpeg" -Recurse -Filter ffmpeg.exe |
+            Where-Object { Test-Path (Join-Path $_.DirectoryName ffprobe.exe) } |
+            Select-Object -First 1
+          if (!$exe) { throw "FFmpeg installation has no encoder and probe pair" }
+          $exe.DirectoryName >> $env:GITHUB_PATH
 
       - name: Install dependencies
         run: pip install -r requirements-core.txt -e ".[mcp]" pytest pytest-asyncio

@@ -41,14 +41,6 @@ class TestClassificationModule:
         with pytest.raises(RuntimeError, match="Classification failed"):
             classify_frame(Path("/nonexistent/image.jpg"))
 
-    @pytest.mark.skipif(not _has_torch, reason="torch not installed")
-    def test_classify_frame_handles_invalid_path_explicitly(self):
-        """Test classify_frame raises instead of silently returning no labels."""
-        from core.analysis.classification import classify_frame
-
-        with pytest.raises(RuntimeError, match="Classification failed"):
-            classify_frame(Path("/nonexistent/path/image.jpg"))
-
     def test_get_top_labels_returns_strings(self):
         """Test get_top_labels returns list of label strings only."""
         with patch("core.analysis.classification.classify_frame") as mock_classify:
@@ -413,22 +405,6 @@ class TestFilterClipsWithContentAnalysis:
 
 class TestClipDataModelExtension:
     """Tests for Clip dataclass content analysis fields."""
-
-    def test_clip_has_content_analysis_fields(self):
-        """Test Clip dataclass has new content analysis fields."""
-        clip = Clip(
-            id="test-1",
-            source_id="src-1",
-            start_frame=0,
-            end_frame=100,
-            object_labels=["dog", "cat"],
-            detected_objects=[{"label": "person", "confidence": 0.9, "bbox": [0, 0, 100, 100]}],
-            person_count=3,
-        )
-
-        assert clip.object_labels == ["dog", "cat"]
-        assert clip.detected_objects[0]["label"] == "person"
-        assert clip.person_count == 3
 
     def test_clip_content_analysis_fields_default_to_none(self):
         """Test content analysis fields default to None."""

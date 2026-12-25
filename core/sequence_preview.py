@@ -15,6 +15,7 @@ from core.settings import load_settings
 from models.sequence import Sequence
 from models.clip import Source
 from core.artifacts import ArtifactLease
+from core.file_stamp import file_stamp
 from core.media_cache import MediaCache
 
 if TYPE_CHECKING:
@@ -307,14 +308,14 @@ def _path_fingerprint(path: Optional[Path]) -> dict | None:
         return None
     p = Path(path)
     try:
-        stat = p.stat()
+        device, inode, size, mtime_ns, ctime_ns = file_stamp(p)
         return {
             "path": str(p.resolve()),
-            "size": stat.st_size,
-            "mtime_ns": stat.st_mtime_ns,
-            "ctime_ns": stat.st_ctime_ns,
-            "device": stat.st_dev,
-            "inode": stat.st_ino,
+            "size": size,
+            "mtime_ns": mtime_ns,
+            "ctime_ns": ctime_ns,
+            "device": device,
+            "inode": inode,
         }
     except OSError:
         return {

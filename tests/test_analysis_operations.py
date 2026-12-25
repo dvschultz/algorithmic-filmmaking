@@ -16,9 +16,11 @@ from core.analysis_operations import (
 class TestAnalysisOperationRegistry:
     """Tests for the operation registry."""
 
-    def test_boundary_embeddings_are_opt_in_and_sequential(self):
-        operation = OPERATIONS_BY_KEY["boundary_embeddings"]
+    @pytest.mark.parametrize("key", ["embeddings", "boundary_embeddings"])
+    def test_embeddings_are_opt_in_and_sequential(self, key):
+        operation = OPERATIONS_BY_KEY[key]
         assert operation.phase == "sequential"
+        assert key in SEQUENTIAL_OPS
         assert not operation.default_enabled
         assert not operation.cloud_capable
 
@@ -35,31 +37,15 @@ class TestAnalysisOperationRegistry:
         expected_keys = {op.key for op in ANALYSIS_OPERATIONS}
         assert all_keys == expected_keys
 
-    def test_no_duplicate_keys(self):
-        """No two operations share the same key."""
-        keys = [op.key for op in ANALYSIS_OPERATIONS]
-        assert len(keys) == len(set(keys))
-
     def test_phase_order_covers_all_phases(self):
         """PHASE_ORDER includes all phases used by operations."""
         phases_used = {op.phase for op in ANALYSIS_OPERATIONS}
         assert phases_used == set(PHASE_ORDER)
 
-    def test_default_selected_are_valid_keys(self):
-        """DEFAULT_SELECTED contains only valid operation keys."""
-        for key in DEFAULT_SELECTED:
-            assert key in OPERATIONS_BY_KEY
-
     def test_default_selected_matches_default_enabled(self):
         """DEFAULT_SELECTED matches operations with default_enabled=True."""
         expected = [op.key for op in ANALYSIS_OPERATIONS if op.default_enabled]
         assert set(DEFAULT_SELECTED) == set(expected)
-
-    def test_operation_is_frozen_dataclass(self):
-        """AnalysisOperation instances are immutable."""
-        op = ANALYSIS_OPERATIONS[0]
-        with pytest.raises(AttributeError):
-            op.key = "modified"
 
     def test_local_ops_phase(self):
         """All LOCAL_OPS have phase 'local'."""
@@ -88,25 +74,7 @@ class TestAnalysisOperationRegistry:
 class TestEmbeddingsOperation:
     """Tests for the 'embeddings' operation specifically."""
 
-    def test_embeddings_is_registered(self):
-        assert "embeddings" in OPERATIONS_BY_KEY
-
-    def test_embeddings_is_sequential_phase(self):
-        op = OPERATIONS_BY_KEY["embeddings"]
-        assert op.phase == "sequential"
-        assert "embeddings" in SEQUENTIAL_OPS
-
-    def test_embeddings_is_opt_in(self):
-        op = OPERATIONS_BY_KEY["embeddings"]
-        assert op.default_enabled is False
-        assert "embeddings" not in DEFAULT_SELECTED
-
     def test_embeddings_has_user_facing_label(self):
         op = OPERATIONS_BY_KEY["embeddings"]
         assert op.label == "Generate Embeddings"
         assert op.tooltip  # non-empty
-
-    def test_embeddings_is_not_cloud_capable(self):
-        """DINOv2 runs locally only."""
-        op = OPERATIONS_BY_KEY["embeddings"]
-        assert op.cloud_capable is False

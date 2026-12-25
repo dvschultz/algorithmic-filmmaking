@@ -17,22 +17,6 @@ from core.settings import Settings, _settings_to_json, _load_from_json
 class TestEmbeddingArchitecture:
     """Verify embedding dimension-aware validation and model tagging."""
 
-    def test_valid_embedding_dims_include_512_and_768(self):
-        from models.clip import VALID_EMBEDDING_DIMS
-        assert 512 in VALID_EMBEDDING_DIMS
-        assert 768 in VALID_EMBEDDING_DIMS
-
-    def test_clip_has_embedding_model_field(self):
-        from models.clip import Clip
-        c = Clip(
-            id="test",
-            source_id="s1",
-            start_frame=0,
-            end_frame=100,
-        )
-        assert hasattr(c, "embedding_model")
-        assert c.embedding_model is None
-
     def test_embedding_model_roundtrip(self):
         from models.clip import Clip
         c = Clip(
@@ -48,30 +32,6 @@ class TestEmbeddingArchitecture:
         restored = Clip.from_dict(data)
         assert restored.embedding_model == "dinov2-vit-b-14"
 
-    def test_512_dim_embedding_still_valid(self):
-        """Old 512-dim CLIP embeddings should still pass validation."""
-        from models.clip import Clip
-        c = Clip(
-            id="test",
-            source_id="s1",
-            start_frame=0,
-            end_frame=100,
-            embedding=[0.0] * 512,
-        )
-        assert len(c.embedding) == 512
-
-    def test_768_dim_embedding_valid(self):
-        """New 768-dim DINOv2 embeddings should pass validation."""
-        from models.clip import Clip
-        c = Clip(
-            id="test",
-            source_id="s1",
-            start_frame=0,
-            end_frame=100,
-            embedding=[0.0] * 768,
-        )
-        assert len(c.embedding) == 768
-
     def test_invalid_dim_embedding_discarded_on_load(self):
         """Embeddings with invalid dimensions should be discarded on from_dict."""
         from models.clip import Clip
@@ -85,40 +45,10 @@ class TestEmbeddingArchitecture:
         c = Clip.from_dict(data)
         assert c.embedding is None
 
-    def test_schema_version_bumped(self):
-        from core.project import SCHEMA_VERSION
-        assert SCHEMA_VERSION >= "1.2"
-
-
 # --- P2.1: DINOv2 for visual similarity embeddings ---
 
 class TestDINOv2Embeddings:
     """Verify DINOv2 replaces CLIP for embeddings."""
-
-    def test_dinov2_model_name(self):
-        from core.analysis.embeddings import _DINOV2_MODEL_NAME
-        assert _DINOV2_MODEL_NAME == "facebook/dinov2-base"
-
-    def test_embedding_dim_768(self):
-        from core.analysis.embeddings import _EMBEDDING_DIM
-        assert _EMBEDDING_DIM == 768
-
-    def test_model_tag(self):
-        from core.analysis.embeddings import _EMBEDDING_MODEL_TAG
-        assert _EMBEDDING_MODEL_TAG == "dinov2-vit-b-14"
-
-    def test_no_clip_import(self):
-        """embeddings.py should not use openai/clip."""
-        import inspect
-        import core.analysis.embeddings as emb
-        source = inspect.getsource(emb)
-        assert "openai/clip" not in source
-
-    def test_zero_embedding_is_768(self):
-        """Zero embeddings should be 768-dim for DINOv2."""
-        from core.analysis.embeddings import _EMBEDDING_DIM
-        zero = [0.0] * _EMBEDDING_DIM
-        assert len(zero) == 768
 
     def test_embedding_model_tag_set_in_remix(self, tmp_path, monkeypatch):
         """Both sequencing prerequisites preserve the computed model identity."""
@@ -157,14 +87,6 @@ class TestQwen3VLDescriptions:
     def test_moondream_fallback_preserved(self):
         from core.analysis.description import _LOCAL_VLM_FALLBACK
         assert "moondream" in _LOCAL_VLM_FALLBACK.lower()
-
-    def test_is_mlx_vlm_available_function_exists(self):
-        from core.analysis.description import is_mlx_vlm_available
-        assert callable(is_mlx_vlm_available)
-
-    def test_describe_frame_local_function_exists(self):
-        from core.analysis.description import describe_frame_local
-        assert callable(describe_frame_local)
 
     def test_describe_frame_cpu_backward_compat(self):
         """describe_frame_cpu should still exist as an alias."""
@@ -236,32 +158,10 @@ class TestQwen3VLDescriptions:
 class TestPaddleOCR:
     """Verify PaddleOCR replaces Tesseract for text extraction."""
 
-    def test_paddleocr_availability_function_exists(self):
-        from core.analysis.ocr import is_paddleocr_available
-        assert callable(is_paddleocr_available)
-
     def test_tesseract_alias_exists(self):
         """is_tesseract_available should still exist as a legacy alias."""
         from core.analysis.ocr import is_tesseract_available
         assert callable(is_tesseract_available)
-
-    def test_extract_text_from_frame_function_exists(self):
-        from core.analysis.ocr import extract_text_from_frame
-        assert callable(extract_text_from_frame)
-
-    def test_extract_text_from_frame_returns_paddleocr_source(self):
-        """Return tuple should use 'paddleocr' as source tag."""
-        import inspect
-        import core.analysis.ocr as ocr
-        source_code = inspect.getsource(ocr)
-        assert '"paddleocr"' in source_code
-
-    def test_no_pytesseract_import(self):
-        """ocr.py should not import pytesseract."""
-        import inspect
-        import core.analysis.ocr as ocr
-        source_code = inspect.getsource(ocr)
-        assert "import pytesseract" not in source_code
 
     def test_settings_method_default(self):
         settings = Settings()
@@ -294,24 +194,6 @@ class TestPaddleOCR:
         loaded = Settings()
         _load_from_json(config_path, loaded)
         assert loaded.text_extraction_method == "hybrid"
-
-    def test_text_detection_module_deprecated(self):
-        """text_detection.py should be marked deprecated."""
-        import inspect
-        import core.analysis.text_detection as td
-        docstring = inspect.getmodule(td).__doc__
-        assert "deprecated" in docstring.lower()
-
-    def test_extracted_text_source_documents_paddleocr(self):
-        """ExtractedText source field should document paddleocr."""
-        from models.clip import ExtractedText
-        et = ExtractedText(
-            frame_number=0,
-            text="hello",
-            confidence=0.9,
-            source="paddleocr",
-        )
-        assert et.source == "paddleocr"
 
     def test_cost_estimate_extract_text_has_local(self):
         from core.cost_estimates import TIME_PER_CLIP

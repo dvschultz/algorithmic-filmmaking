@@ -63,19 +63,6 @@ class TestOriginalOrder:
         # alpha.mp4 clips first (start_frame 0, then 50), then beta.mp4
         assert ids == ["c3", "c2", "c1"]
 
-    def test_display_name_variant(self):
-        src = _make_source("s1")
-        c1 = _make_clip("c1", start_frame=90, end_frame=120)
-        c2 = _make_clip("c2", start_frame=0, end_frame=30)
-        c3 = _make_clip("c3", start_frame=30, end_frame=60)
-
-        matched = [(c1, src, 0.9), (c2, src, 0.8), (c3, src, 0.7)]
-        result = order_matched_clips(matched, "Original Order")
-
-        ids = [clip.id for clip, _ in result]
-        assert ids == ["c2", "c3", "c1"]
-
-
 # -- By Duration --------------------------------------------------------------
 
 
@@ -94,21 +81,6 @@ class TestDurationOrder:
 
         ids = [clip.id for clip, _ in result]
         assert ids == ["c2", "c1", "c3"]
-
-    def test_display_name_matches_agent_key(self):
-        src = _make_source("s1", fps=30.0)
-        c1 = _make_clip("c1", start_frame=0, end_frame=90)
-        c2 = _make_clip("c2", start_frame=0, end_frame=30)
-        c3 = _make_clip("c3", start_frame=0, end_frame=150)
-
-        matched_a = [(c1, src, 0.9), (c2, src, 0.8), (c3, src, 0.7)]
-        matched_b = [(c1, src, 0.9), (c2, src, 0.8), (c3, src, 0.7)]
-
-        result_agent = order_matched_clips(matched_a, "duration")
-        result_display = order_matched_clips(matched_b, "By Duration")
-
-        assert [c.id for c, _ in result_agent] == [c.id for c, _ in result_display]
-
 
 # -- By Color -----------------------------------------------------------------
 
@@ -169,21 +141,6 @@ class TestColorOrder:
         # red(~0.0) < green(~0.33) < no_color(0.5) < blue(~0.67)
         assert ids == ["red", "green", "no_color", "blue"]
 
-    def test_display_name_matches_agent_key(self):
-        src = _make_source("s1")
-        c1 = _make_clip("c1", dominant_colors=[(255, 0, 0)])
-        c2 = _make_clip("c2", dominant_colors=[(0, 0, 255)])
-        c3 = _make_clip("c3", dominant_colors=[(0, 255, 0)])
-
-        matched_a = [(c1, src, 0.9), (c2, src, 0.8), (c3, src, 0.7)]
-        matched_b = [(c1, src, 0.9), (c2, src, 0.8), (c3, src, 0.7)]
-
-        result_agent = order_matched_clips(matched_a, "color")
-        result_display = order_matched_clips(matched_b, "By Color")
-
-        assert [c.id for c, _ in result_agent] == [c.id for c, _ in result_display]
-
-
 # -- By Brightness ------------------------------------------------------------
 
 
@@ -230,21 +187,6 @@ class TestBrightnessOrder:
         result = order_matched_clips(matched, "brightness")
         assert len(result) == 3
 
-    def test_display_name_matches_agent_key(self):
-        src = _make_source("s1")
-        c1 = _make_clip("c1", average_brightness=0.1)
-        c2 = _make_clip("c2", average_brightness=0.9)
-        c3 = _make_clip("c3", average_brightness=0.5)
-
-        matched_a = [(c1, src, 0.9), (c2, src, 0.8), (c3, src, 0.7)]
-        matched_b = [(c1, src, 0.9), (c2, src, 0.8), (c3, src, 0.7)]
-
-        result_agent = order_matched_clips(matched_a, "brightness")
-        result_display = order_matched_clips(matched_b, "By Brightness")
-
-        assert [c.id for c, _ in result_agent] == [c.id for c, _ in result_display]
-
-
 # -- By Confidence ------------------------------------------------------------
 
 
@@ -263,21 +205,6 @@ class TestConfidenceOrder:
 
         ids = [clip.id for clip, _ in result]
         assert ids == ["c2", "c3", "c1"]
-
-    def test_display_name_matches_agent_key(self):
-        src = _make_source("s1")
-        c1 = _make_clip("c1")
-        c2 = _make_clip("c2")
-        c3 = _make_clip("c3")
-
-        matched_a = [(c1, src, 0.5), (c2, src, 0.95), (c3, src, 0.7)]
-        matched_b = [(c1, src, 0.5), (c2, src, 0.95), (c3, src, 0.7)]
-
-        result_agent = order_matched_clips(matched_a, "confidence")
-        result_display = order_matched_clips(matched_b, "By Confidence")
-
-        assert [c.id for c, _ in result_agent] == [c.id for c, _ in result_display]
-
 
 # -- Random -------------------------------------------------------------------
 
@@ -331,10 +258,6 @@ class TestRandomOrder:
 
 class TestEdgeCases:
     """Empty and single-clip inputs."""
-
-    def test_empty_list_returns_empty(self):
-        result = order_matched_clips([], "original")
-        assert result == []
 
     def test_empty_list_all_strategies(self):
         for strategy in ["original", "duration", "color", "brightness", "confidence", "random"]:

@@ -1,6 +1,8 @@
 """Relocated face analysis rebinds only after full media and model verification."""
 
+import json
 import shutil
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -40,7 +42,9 @@ def test_relocated_faces_reuse_without_inference(relocated, monkeypatch):
     outcome, _ = run(project)
     assert outcome.status == "skipped", outcome
     assert provider.call_count == 1
-    assert str(directory) in outcome.record_json
+    record = json.loads(outcome.record_json)
+    inputs = json.loads(record["input_json"])
+    assert any(Path(item["path"]).parent == directory for item in inputs["files"])
     from core.analysis_availability import face_analysis_is_complete
 
     assert face_analysis_is_complete(project.clips[0], project.sources[0])

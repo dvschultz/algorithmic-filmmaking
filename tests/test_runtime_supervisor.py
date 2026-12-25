@@ -293,7 +293,7 @@ def test_result_paths_outside_staging_are_rejected(supervisor, tmp_path):
             validate_result_paths({"result_path": str(link)}, staging)
 
 
-def test_install_requests_cannot_name_packages_or_executables(monkeypatch):
+def test_install_requests_cannot_name_packages_or_executables(monkeypatch, app_support):
     from core import runtime_profiles
 
     calls = []
@@ -302,6 +302,11 @@ def test_install_requests_cannot_name_packages_or_executables(monkeypatch):
         lambda name, cb=None, **_kwargs: calls.append(name) or True,
     )
     monkeypatch.setattr("core.feature_registry.check_feature", lambda name: (True, []))
+    monkeypatch.setattr(
+        runtime_profiles,
+        "probe_profile_runtime",
+        lambda _profile_id: {"healthy": True},
+    )
     for bad in ("torch", "/usr/bin/python", "http://evil/pkg.whl", "transcribe; rm -rf /", None, 3):
         with pytest.raises(ValueError, match="Unknown runtime profile"):
             runtime_profiles.install_profile(bad)
@@ -614,6 +619,35 @@ def test_worker_reports_import_errors_as_dependency_missing(tmp_path):
         {"type": "shutdown"},
     ])
     assert messages[1]["type"] == "error" and messages[1]["kind"] in ("task", "dependency_missing", "model")
+
+
+def test_source_mode_finds_native_runtime_in_linux_managed_site_packages(monkeypatch, tmp_path):
+    """Native wheels installed by managed pip must make the worker use that Python."""
+    import importlib.util
+
+    from core import paths
+
+    app_support = tmp_path / "support"
+    python_dir = app_support / "python"
+    managed = python_dir / "bin" / "python3"
+    managed.parent.mkdir(parents=True)
+    managed.write_text("#!/bin/sh\n")
+    site_packages = python_dir / "lib" / "python3.11" / "site-packages"
+    (site_packages / "torch").mkdir(parents=True)
+    (site_packages / "torch" / "__init__.py").write_text("installed by managed pip\n")
+    (app_support / "packages").mkdir()
+
+    monkeypatch.setenv("SCENE_RIPPER_APP_SUPPORT_DIR", str(app_support))
+    monkeypatch.delenv("SCENE_RIPPER_WORKER_PYTHON", raising=False)
+    monkeypatch.setattr(paths.sys, "platform", "linux")
+    monkeypatch.setattr(paths, "is_frozen", lambda: False)
+    # The AppImage host cannot import managed-interpreter-only packages itself.
+    monkeypatch.setattr(importlib.util, "find_spec", lambda _module: None)
+
+    launch = default_launch("vision")
+
+    assert launch.interpreter == managed
+    assert launch.package_paths == (app_support / "packages", site_packages)
 
 
 def test_source_mode_uses_the_managed_interpreter_when_the_runtime_lives_there(monkeypatch, tmp_path):

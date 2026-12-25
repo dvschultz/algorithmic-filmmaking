@@ -214,6 +214,7 @@ def test_legacy_migration_preserves_notes_sequences_and_empty_results():
     assert not clip.analysis_records["detect_objects"].reusable(identity())
 
 
+@pytest.mark.good
 def test_color_reuse_tracks_content_range_parameters_and_projection(tmp_path, monkeypatch):
     import os
     from unittest.mock import Mock

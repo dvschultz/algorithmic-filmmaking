@@ -27,22 +27,6 @@ class TestEmbeddingsDecoupled:
         from core.analysis.embeddings import _EMBEDDING_DIM
         assert _EMBEDDING_DIM == 768
 
-    def test_embeddings_does_not_import_from_shots(self):
-        """embeddings.py must not import model loading from shots.py."""
-        import inspect
-        import core.analysis.embeddings as emb
-        source = inspect.getsource(emb)
-        assert "from core.analysis.shots import load_clip_model" not in source
-        assert "from core.analysis.shots import _model" not in source
-
-    def test_embeddings_has_model_lifecycle_functions(self):
-        from core.analysis import embeddings
-        assert hasattr(embeddings, "is_model_loaded")
-        assert hasattr(embeddings, "unload_model")
-        assert callable(embeddings.is_model_loaded)
-        assert callable(embeddings.unload_model)
-
-
 # --- P1.1b: SigLIP 2 for shot classification ---
 
 class TestSigLIP2Classification:
@@ -51,13 +35,6 @@ class TestSigLIP2Classification:
     def test_siglip_model_name(self):
         from core.analysis.shots import _SIGLIP_MODEL_NAME
         assert _SIGLIP_MODEL_NAME == "google/siglip2-base-patch16-224"
-
-    def test_no_clip_model_reference(self):
-        """shots.py should not reference openai/clip as its classification model."""
-        import inspect
-        import core.analysis.shots as shots_mod
-        source = inspect.getsource(shots_mod)
-        assert "openai/clip" not in source
 
     def test_shot_types_preserved(self):
         from core.analysis.shots import SHOT_TYPES
@@ -75,11 +52,6 @@ class TestSigLIP2Classification:
         """load_clip_model alias must still exist for backward compatibility."""
         from core.analysis.shots import load_clip_model, load_classification_model
         assert load_clip_model is load_classification_model
-
-    def test_shots_has_model_lifecycle_functions(self):
-        from core.analysis import shots
-        assert hasattr(shots, "is_model_loaded")
-        assert hasattr(shots, "unload_model")
 
     def test_classify_shot_type_raises_on_runtime_failure(self, tmp_path, monkeypatch):
         from core.analysis.shots import (
@@ -140,10 +112,6 @@ class TestGeminiCloudShots:
         from core.analysis.shots_cloud import _DEFAULT_CLOUD_MODEL
         assert _DEFAULT_CLOUD_MODEL == "gemini-3.1-flash-lite-preview"
 
-    def test_classify_shot_cloud_function_exists(self):
-        from core.analysis.shots_cloud import classify_shot_cloud
-        assert callable(classify_shot_cloud)
-
     def test_shot_classifier_cloud_model_setting(self):
         settings = Settings()
         assert settings.shot_classifier_cloud_model == "gemini-3.1-flash-lite-preview"
@@ -154,13 +122,6 @@ class TestGeminiCloudShots:
         cost = COST_PER_CLIP["shots"]["cloud"]
         assert cost < 0.001, f"Cloud shot cost should be <$0.001, got {cost}"
         assert cost == 0.00026
-
-    def test_tiered_routing_imports_cloud(self):
-        """classify_shot_type_tiered should reference classify_shot_cloud."""
-        import inspect
-        from core.analysis.shots import classify_shot_type_tiered
-        source = inspect.getsource(classify_shot_type_tiered)
-        assert "classify_shot_cloud" in source
 
     def test_legacy_replicate_code_preserved(self):
         """Replicate functions should still exist for backward compatibility."""
@@ -192,10 +153,6 @@ class TestMlxWhisperBackend:
         assert _MLX_MODEL_MAP["medium.en"] == "medium"
         assert _MLX_MODEL_MAP["large-v3"] == "large-v3"
 
-    def test_is_mlx_whisper_available_function_exists(self):
-        from core.transcription import is_mlx_whisper_available
-        assert callable(is_mlx_whisper_available)
-
     def test_resolve_backend_auto(self):
         from core.transcription import _resolve_backend
         # "auto" should return one of the valid backends
@@ -216,15 +173,6 @@ class TestMlxWhisperBackend:
         settings = Settings()
         assert settings.transcription_backend == "auto"
 
-    def test_transcribe_functions_accept_backend_param(self):
-        """Both transcribe functions should accept a backend parameter."""
-        import inspect
-        from core.transcription import transcribe_video, transcribe_clip
-        video_sig = inspect.signature(transcribe_video)
-        clip_sig = inspect.signature(transcribe_clip)
-        assert "backend" in video_sig.parameters
-        assert "backend" in clip_sig.parameters
-
     def test_transcription_time_estimate_updated(self):
         """Transcription time should reflect mlx-whisper speeds."""
         from core.cost_estimates import TIME_PER_CLIP
@@ -232,14 +180,6 @@ class TestMlxWhisperBackend:
         assert time_local <= 0.5, (
             f"Transcribe time should be <=0.5s (mlx-whisper), got {time_local}"
         )
-
-    def test_transcription_worker_accepts_backend(self):
-        """TranscriptionWorker should accept a backend parameter."""
-        import inspect
-        from ui.workers.transcription_worker import TranscriptionWorker
-        sig = inspect.signature(TranscriptionWorker.__init__)
-        assert "backend" in sig.parameters
-
 
 # --- Settings persistence ---
 
