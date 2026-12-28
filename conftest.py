@@ -18,7 +18,16 @@ os.environ["SCENE_RIPPER_APP_SUPPORT_DIR"] = _support_dir
 atexit.register(shutil.rmtree, _support_dir, ignore_errors=True)
 
 
-@pytest.fixture(autouse=True)
-def _temporary_support_dir():
-    """Undo what an earlier test did to the variable."""
+def _use_support_dir():
     os.environ["SCENE_RIPPER_APP_SUPPORT_DIR"] = _support_dir
+
+
+# Undo what a test did to the variable, before any fixture is torn down or set up.
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup():
+    _use_support_dir()
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_teardown():
+    _use_support_dir()
